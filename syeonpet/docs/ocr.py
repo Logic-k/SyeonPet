@@ -16,6 +16,13 @@ from syeonpet.docs.pdf_export import is_image_file
 
 _SCRIPT = Path(__file__).with_name("winocr.ps1")
 _MAX_OCR_DIMENSION = 9000  # WinRT 한계 10000보다 약간 낮게 둔다.
+OCR_NOTICE = "Windows 글자 인식 결과입니다. 틀린 글자가 있을 수 있으니 원본과 꼭 대조해 주세요."
+# 글자를 읽은 뒤 같은 _변환결과 폴더에서 이어서 할 수 있는 일
+FOLLOW_UPS = {
+    "ai": "AI용 텍스트",
+    "mask": "개인정보 가림본",
+    "review": "공문서 표기 검수 보고서",
+}
 
 
 class OcrError(RuntimeError):
@@ -133,7 +140,7 @@ def ocr_images(image_paths: list[str | Path], out_dir: str | Path,
             continue
         out = _out_name(src, out_dir, "_글자인식", ".md")
         content = (f"# {src.name}\n\n"
-                   "> Windows 글자 인식 결과입니다. 틀린 글자가 있을 수 있으니 원본과 꼭 대조해 주세요.\n\n"
+                   f"> {OCR_NOTICE}\n\n"
                    + text + "\n")
         try:
             out.write_text(content, encoding="utf-8")
@@ -143,3 +150,41 @@ def ocr_images(image_paths: list[str | Path], out_dir: str | Path,
         result.done.append((src, out))
     return result
 
+
+
+def recognized_text(ocr_md: str | Path) -> str:
+    """Body of an ``ocr_images`` output file, without its title and notice lines."""
+    lines = Path(ocr_md).read_text(encoding="utf-8").splitlines()
+    while lines and (not lines[0].strip() or lines[0].startswith("# ")
+                     or lines[0].startswith(f"> {OCR_NOTICE}")):
+        lines.pop(0)
+    return "\n".join(lines).strip()
+
+
+def follow_up(step: str, ocr_result: BatchResult, out_dir: str | Path) -> BatchResult:
+    """Feed the OCR text files into an existing tool; results land in ``out_dir``.
+
+    Only the OCR outputs are read, so the scanned images stay untouched.
+    """
+    from syeonpet.docs import official_rules as rules
+    from syeonpet.docs.batch import convert_for_ai
+
+    out_dir = Path(out_dir)
+    sources = [out for _src, out in ocr_result.done]
+    if step in ("ai", "mask"):
+        return convert_for_ai(sources, out_dir, mask=(step == "mask"), keep_lines=True)
+    if step != "review":
+        raise ValueError(f"알 수 없는 이어서 할 일입니다: {step}")
+    result = BatchResult()
+    for md in sources:
+        try:
+            text = recognized_text(md)
+            report = rules.render_report(text, rules.review_official_document(text))
+            out = _out_name(md, out_dir, "_검수결과", ".txt")
+            out.write_text("※ 글자 인식(OCR) 결과를 검수했습니다. 인식 오류 때문에 생긴 지적일 수 있으니 "
+                           "원본과 꼭 대조해 주세요.\n\n" + report + "\n", encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001
+            result.failed.append((md, str(exc)))
+            continue
+        result.done.append((md, out))
+    return result

@@ -328,6 +328,129 @@ class OcrTests(unittest.TestCase):
         self.assertIn("ocr", modes)
         widget.deleteLater()
 
+    _SCAN_LINES = "학부모 연수 안내\r\n문의: 010-1234-5678\r\n예산: 1500000원\r\n"
+
+    def _fake_ocr_run(self, command, **kwargs):
+        return SimpleNamespace(returncode=0, stdout=self._SCAN_LINES.encode("utf-8"), stderr=b"")
+
+    def test_ocr_follow_up_feeds_existing_tools_without_touching_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = self._make_image(Path(d) / "scan.png")
+            original = src.read_bytes()
+            out_dir = Path(d) / "_변환결과"
+            with patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                    patch.object(ocr_mod.subprocess, "run", side_effect=self._fake_ocr_run):
+                read = ocr_mod.ocr_images([src], out_dir)
+            ocr_md = read.done[0][1]
+
+            ai = ocr_mod.follow_up("ai", read, out_dir)
+            masked = ocr_mod.follow_up("mask", read, out_dir)
+            review = ocr_mod.follow_up("review", read, out_dir)
+
+            for res in (ai, masked, review):
+                self.assertEqual(res.failed, [])
+                self.assertEqual(res.done[0][0], ocr_md)
+                self.assertEqual(res.done[0][1].parent, out_dir)
+            ai_text = ai.done[0][1].read_text(encoding="utf-8")
+            # OCR 줄바꿈이 AI용·가림본에서도 그대로 남는다
+            self.assertIn("학부모 연수 안내\n문의: 010-1234-5678\n예산: 1500000원", ai_text)
+            self.assertIn("원본과 꼭 대조", ai_text)
+            masked_text = masked.done[0][1].read_text(encoding="utf-8")
+            self.assertNotIn("010-1234-5678", masked_text)
+            self.assertIn("가림", masked_text)
+            self.assertRegex(masked_text, r"학부모 연수 안내\n문의: [^\n]*가림[^\n]*\n예산: 1500000원")
+            self.assertIn("원본과 꼭 대조", masked_text)
+            report = review.done[0][1].read_text(encoding="utf-8")
+            self.assertTrue(review.done[0][1].name.endswith("_검수결과.txt"))
+            self.assertIn("원본과 꼭 대조", report)
+            # 검수는 인식한 본문만 줄 그대로 본다: 셋째 줄 금액
+            self.assertIn("3행 · 금액 쉼표", report)
+            self.assertIn("1,500,000원", report)
+            self.assertEqual(src.read_bytes(), original)
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["_변환결과", "scan.png"])
+
+            # 일반 문서 변환은 예전처럼 추출기 경로(공백 정리)를 그대로 쓴다
+            plain = batch_mod.convert_for_ai([ocr_md], Path(d) / "plain")
+            self.assertNotIn("\n문의:", plain.done[0][1].read_text(encoding="utf-8"))
+            with self.assertRaises(ValueError):
+                ocr_mod.follow_up("pdf", read, out_dir)
+
+    def _run_batch_ocr(self, widget, folder: Path):
+        from PySide6.QtWidgets import QApplication
+        import time
+        from syeonpet.docs import docs_ui
+        with patch.object(docs_ui.QFileDialog, "getExistingDirectory", return_value=str(folder)), \
+                patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                patch.object(ocr_mod.subprocess, "run", side_effect=self._fake_ocr_run):
+            widget.batch_btn.click()
+            locked = (widget.batch_btn.isEnabled(), widget.batch_mode.isEnabled(),
+                      widget.ocr_next.isEnabled())
+            deadline = time.time() + 20
+            while widget._ocr_busy and time.time() < deadline:
+                QApplication.processEvents()
+                time.sleep(0.01)
+        self.assertFalse(widget._ocr_busy)
+        return locked
+
+    def test_batch_card_chains_ocr_into_chosen_follow_up(self):
+        from syeonpet.docs.docs_ui import DocsToolsWidget
+        widget = DocsToolsWidget()
+        try:
+            self.assertTrue(widget.ocr_next_box.isHidden())
+            widget.batch_mode.setCurrentIndex(widget.batch_mode.findData("ocr"))
+            self.assertFalse(widget.ocr_next_box.isHidden())
+            follow_ups = [widget.ocr_next.itemData(i) for i in range(widget.ocr_next.count())]
+            self.assertEqual(follow_ups, ["", "ai", "mask", "review"])
+
+            expected = {"ai": "_글자인식_AI용.md", "mask": "_글자인식_AI용_가림.md",
+                        "review": "_글자인식_검수결과.txt"}
+            for step, suffix in expected.items():
+                with tempfile.TemporaryDirectory() as d:
+                    src = self._make_image(Path(d) / "학부모 안내.png")
+                    original = src.read_bytes()
+                    widget.ocr_next.setCurrentIndex(widget.ocr_next.findData(step))
+                    locked = self._run_batch_ocr(widget, Path(d))
+                    self.assertEqual(locked, (False, False, False))
+                    out_dir = Path(d) / "_변환결과"
+                    names = sorted(p.name for p in out_dir.iterdir())
+                    self.assertEqual(names, sorted(["학부모 안내_글자인식.md", "학부모 안내" + suffix]))
+                    status = widget.status.text()
+                    self.assertIn(f"이어서 {ocr_mod.FOLLOW_UPS[step]} 1개 완료", status)
+                    self.assertIn("원본과 꼭 대조", status)
+                    chained = (out_dir / ("학부모 안내" + suffix)).read_text(encoding="utf-8")
+                    if step != "review":
+                        self.assertRegex(chained, r"학부모 연수 안내\n문의: ")
+                    self.assertEqual(src.read_bytes(), original)
+                    self.assertTrue(widget.batch_btn.isEnabled())
+                    self.assertTrue(widget.ocr_next.isEnabled())
+
+            with tempfile.TemporaryDirectory() as d:
+                self._make_image(Path(d) / "only.png")
+                widget.ocr_next.setCurrentIndex(0)
+                self._run_batch_ocr(widget, Path(d))
+                self.assertEqual([p.name for p in (Path(d) / "_변환결과").iterdir()],
+                                 ["only_글자인식.md"])
+                self.assertNotIn("이어서", widget.status.text())
+                self.assertIn("원본과 꼭 대조", widget.status.text())
+        finally:
+            widget.deleteLater()
+
+    def test_ocr_follow_up_skipped_when_nothing_was_read(self):
+        from syeonpet.docs.docs_ui import DocsToolsWidget
+        widget = DocsToolsWidget()
+        try:
+            widget.batch_mode.setCurrentIndex(widget.batch_mode.findData("ocr"))
+            widget.ocr_next.setCurrentIndex(widget.ocr_next.findData("mask"))
+            with tempfile.TemporaryDirectory() as d:
+                self._make_image(Path(d) / "blank.png")
+                with patch.object(self, "_SCAN_LINES", ""):
+                    self._run_batch_ocr(widget, Path(d))
+                self.assertEqual(list((Path(d) / "_변환결과").iterdir()), [])
+                self.assertIn("건너뛰었어요", widget.status.text())
+                self.assertIn("원본과 꼭 대조", widget.status.text())
+        finally:
+            widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -245,12 +245,32 @@ class DocsToolsWidget(QWidget):
         self.batch_mode.addItem("이미지 → PDF 하나로 묶기", "imgpdf")
         self.batch_mode.addItem("스캔 이미지 → 글자 텍스트 (OCR)", "ocr")
         lay.addWidget(self.batch_mode)
+        # OCR 모드에서만: 읽은 글자를 같은 카드에서 이어서 넘길 곳 (좁은 창에서도 세로로 쌓임)
+        self.ocr_next_box = QWidget()
+        next_lay = QVBoxLayout(self.ocr_next_box)
+        next_lay.setContentsMargins(0, 0, 0, 0)
+        next_lay.setSpacing(2)
+        next_label = QLabel("글자를 읽은 뒤 이어서 할 일")
+        next_label.setStyleSheet("color: #5a6b7a; font-size: 12px;")
+        next_lay.addWidget(next_label)
+        self.ocr_next = QComboBox()
+        self.ocr_next.addItem("없음 (글자 텍스트만 만들기)", "")
+        self.ocr_next.addItem("AI용 텍스트로 변환 (.md)", "ai")
+        self.ocr_next.addItem("개인정보 가림본 만들기 (.md)", "mask")
+        self.ocr_next.addItem("공문서 표기 검수 보고서 (.txt)", "review")
+        next_lay.addWidget(self.ocr_next)
+        lay.addWidget(self.ocr_next_box)
+        self.batch_mode.currentIndexChanged.connect(self._sync_ocr_next)
+        self._sync_ocr_next()
         row = _ActionRow()
         self.batch_btn = QPushButton("폴더 골라 변환 시작")
         self.batch_btn.clicked.connect(self._on_batch)
         row.addWidget(self.batch_btn)
         lay.addLayout(row)
         return box
+
+    def _sync_ocr_next(self, *_):
+        self.ocr_next_box.setVisible(self.batch_mode.currentData() == "ocr")
 
     def _on_batch(self):
         folder = QFileDialog.getExistingDirectory(self, "변환할 문서가 있는 폴더 선택")
@@ -292,20 +312,34 @@ class DocsToolsWidget(QWidget):
             self.status.setText(self.status.text() + f"\n  실패: {src.name} — {why}")
         self.task_feedback.emit("success" if result.done else "failure")
 
+    def _set_batch_enabled(self, enabled: bool):
+        self.batch_btn.setEnabled(enabled)
+        self.batch_mode.setEnabled(enabled)
+        self.ocr_next.setEnabled(enabled)
+
     def _start_ocr(self, images: list[Path], out_dir: Path):
         if self._ocr_busy:
             self.status.setText("지금 스캔 글자를 읽는 중입니다. 끝난 뒤 다시 시작해 주세요.")
             return
+        step = self.ocr_next.currentData() or ""
         self._ocr_busy = True
-        self.batch_btn.setEnabled(False)
-        self.batch_mode.setEnabled(False)
-        self.status.setText(f"스캔 이미지 {len(images)}장에서 글자를 읽는 중입니다. 잠시만 기다려 주세요…")
+        self._set_batch_enabled(False)
+        then = f" 이어서 {_ocr.FOLLOW_UPS[step]}도 만들어요." if step else ""
+        self.status.setText(f"스캔 이미지 {len(images)}장에서 글자를 읽는 중입니다.{then} 잠시만 기다려 주세요…")
 
         def work():
             try:
-                payload = (_ocr.ocr_images(images, out_dir), out_dir, "")
+                result = _ocr.ocr_images(images, out_dir)
             except Exception as exc:  # noqa: BLE001
-                payload = (None, out_dir, str(exc))
+                payload = (None, out_dir, str(exc), step, None, "")
+            else:
+                follow, follow_error = None, ""
+                if step and result.done:
+                    try:
+                        follow = _ocr.follow_up(step, result, out_dir)
+                    except Exception as exc:  # noqa: BLE001
+                        follow_error = str(exc)
+                payload = (result, out_dir, "", step, follow, follow_error)
             try:
                 self.ocr_done.emit(payload)
             except RuntimeError:
@@ -316,23 +350,34 @@ class DocsToolsWidget(QWidget):
             threading.Thread(target=work, daemon=True, name="docs-ocr").start()
         except RuntimeError:
             self._ocr_busy = False
-            self.batch_btn.setEnabled(True)
-            self.batch_mode.setEnabled(True)
+            self._set_batch_enabled(True)
             self.status.setText("글자 인식 작업을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.")
 
     def _on_ocr_done(self, payload):
-        result, out_dir, error = payload
+        result, out_dir, error, step, follow, follow_error = payload
         self._ocr_busy = False
-        self.batch_btn.setEnabled(True)
-        self.batch_mode.setEnabled(True)
+        self._set_batch_enabled(True)
         if result is None:
             self.status.setText(f"글자를 읽지 못했어요: {error}")
             self.task_feedback.emit("failure")
             return
-        self.status.setText(f"스캔 글자 읽기 {result.summary} → {out_dir}\n인식 결과는 원본과 꼭 대조해 주세요.")
+        lines = [f"스캔 글자 읽기 {result.summary} → {out_dir}"]
+        if step:
+            label = _ocr.FOLLOW_UPS[step]
+            if follow is not None:
+                lines.append(f"이어서 {label} {follow.summary}")
+            elif follow_error:
+                lines.append(f"이어서 {label}을(를) 만들지 못했어요: {follow_error}")
+            else:
+                lines.append(f"읽은 글자가 없어 {label}은(는) 건너뛰었어요.")
+        lines.append("인식 결과는 원본과 꼭 대조해 주세요.")
         for src, why in result.failed[:5]:
-            self.status.setText(self.status.text() + f"\n  실패: {src.name} — {why}")
-        self.task_feedback.emit("success" if result.done else "failure")
+            lines.append(f"  실패: {src.name} — {why}")
+        for src, why in (follow.failed[:5] if follow is not None else []):
+            lines.append(f"  이어서 실패: {src.name} — {why}")
+        self.status.setText("\n".join(lines))
+        ok = bool(result.done) and (not step or (follow is not None and bool(follow.done)))
+        self.task_feedback.emit("success" if ok else "failure")
 
     # ---------- 양식 채우기 ----------
     def _build_fill_card(self) -> QFrame:

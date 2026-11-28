@@ -42,17 +42,21 @@ def _out_name(src: Path, out_dir: Path, suffix: str, ext: str) -> Path:
 
 
 def convert_for_ai(src_files: list[Path], out_dir: Path, ext: str = ".md",
-                   mask: bool = False) -> BatchResult:
+                   mask: bool = False, keep_lines: bool = False) -> BatchResult:
     """Extract each document's text into a new .md/.txt file.
 
     ``mask=True`` additionally redacts personal information in the output —
-    the source file is never modified.
+    the source file is never modified. ``keep_lines=True`` reads UTF-8 text
+    files as they are, keeping their line breaks (used for OCR results).
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     result = BatchResult()
     for src in src_files:
         try:
-            text, badge = extract_document_text(src)
+            if keep_lines:
+                text, badge = Path(src).read_text(encoding="utf-8-sig").strip(), ""
+            else:
+                text, badge = extract_document_text(src)
         except Exception as exc:  # noqa: BLE001
             result.failed.append((src, str(exc)))
             continue
