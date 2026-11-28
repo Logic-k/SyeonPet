@@ -66,6 +66,7 @@ APP_FILES = (
     "syeonpet/docs/form_fill.py",
     "syeonpet/docs/official_form.py",
     "syeonpet/docs/official_rules.py",
+    "syeonpet/docs/ocr.py",
     "syeonpet/docs/pdf_export.py",
     "syeonpet/work/__init__.py",
     "syeonpet/work/assistant_core.py",
@@ -186,6 +187,9 @@ ASSETS = (
     "assets/wardrobe_presets/curated-v2/sailor-turn_bridge.png",
     "assets/wardrobe_presets/curated-v2/cape_cozy-sleep_bridge.png",
     "assets/wardrobe_presets/curated-v2/cape_cozy-turn_bridge.png",
+)
+TOOL_DATA = (
+    "syeonpet/docs/winocr.ps1",
 )
 # Only these public guides are bundled; other docs may contain private handoffs.
 GUIDES = (
@@ -321,7 +325,7 @@ def _check_app_imports(sources: dict[str, str], local_modules: set[str]) -> None
 
 def collect_files(root: Path) -> dict[str, Path]:
     root = root.resolve()
-    result = {name: _file(root, name) for name in (*APP_FILES, *ROOT_RUNTIME, *ASSETS, *GUIDES, "run.cmd", "바탕화면에_션_바로가기_만들기.cmd")}
+    result = {name: _file(root, name) for name in (*APP_FILES, *ROOT_RUNTIME, *ASSETS, *TOOL_DATA, *GUIDES, "run.cmd", "바탕화면에_션_바로가기_만들기.cmd")}
     result["config.json"] = _file(root, "tools/default-config.json")
     result["licenses/THIRD_PARTY.md"] = _file(root, "tools/THIRD_PARTY.md")
     for name in LICENSES:

@@ -17,6 +17,7 @@ from syeonpet.chat.dialogs import _ActionRow
 from syeonpet.docs import batch as _batch
 from syeonpet.docs import compare as _compare
 from syeonpet.docs import form_fill as _form_fill
+from syeonpet.docs import ocr as _ocr
 from syeonpet.docs import official_form as _form
 from syeonpet.docs import official_rules as _rules
 
@@ -46,9 +47,11 @@ class DocsToolsWidget(QWidget):
     """Novice-friendly 문서 도구 section — one card per tool."""
 
     task_feedback = Signal(str)
+    ocr_done = Signal(object)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
+        self._ocr_busy = False
         self.setObjectName("docsToolsWidget")
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
@@ -70,6 +73,7 @@ class DocsToolsWidget(QWidget):
         self.status.setWordWrap(True)
         self.status.setStyleSheet("color: #2563eb; padding: 4px;")
         root.addWidget(self.status)
+        self.ocr_done.connect(self._on_ocr_done)
 
     # ---------- 공문서 검수 ----------
     def _build_review_card(self) -> QFrame:
@@ -232,18 +236,19 @@ class DocsToolsWidget(QWidget):
     # ---------- 폴더째 변환 + PII 가림 + hwp→hwpx ----------
     def _build_batch_card(self) -> QFrame:
         box, lay = _card("📂 폴더째 변환",
-                         "폴더 안 문서를 한꺼번에 AI용 텍스트로 바꾸거나, 개인정보 가림본·hwpx로 만들어 드려요.")
+                         "폴더 안 문서나 스캔 이미지를 한꺼번에 AI용 텍스트·PDF·개인정보 가림본으로 만들어 드려요.")
         self.batch_mode = QComboBox()
         self.batch_mode.addItem("AI용 텍스트로 변환 (.md)", "ai")
         self.batch_mode.addItem("개인정보 가림본 만들기 (.md)", "mask")
         self.batch_mode.addItem("hwp → hwpx로 변환", "hwpx")
         self.batch_mode.addItem("문서 → PDF로 변환", "pdf")
         self.batch_mode.addItem("이미지 → PDF 하나로 묶기", "imgpdf")
+        self.batch_mode.addItem("스캔 이미지 → 글자 텍스트 (OCR)", "ocr")
         lay.addWidget(self.batch_mode)
         row = _ActionRow()
-        btn = QPushButton("폴더 골라 변환 시작")
-        btn.clicked.connect(self._on_batch)
-        row.addWidget(btn)
+        self.batch_btn = QPushButton("폴더 골라 변환 시작")
+        self.batch_btn.clicked.connect(self._on_batch)
+        row.addWidget(self.batch_btn)
         lay.addLayout(row)
         return box
 
@@ -252,14 +257,17 @@ class DocsToolsWidget(QWidget):
         if not folder:
             return
         mode = self.batch_mode.currentData()
-        if mode == "imgpdf":
-            from syeonpet.docs.pdf_export import export_images_to_pdf
+        if mode in ("imgpdf", "ocr"):
             images = _batch.collect_images(folder)
             if not images:
                 self.status.setText("그 폴더에서 읽을 이미지를 찾지 못했어요.")
                 return
             out_dir = Path(folder) / "_변환결과"
             out_dir.mkdir(parents=True, exist_ok=True)
+            if mode == "ocr":
+                self._start_ocr(images, out_dir)
+                return
+            from syeonpet.docs.pdf_export import export_images_to_pdf
             try:
                 out = export_images_to_pdf(images, out_dir / f"{Path(folder).name}_묶음.pdf")
                 self.status.setText(f"{len(images)}장을 {out.name}으로 묶었어요 → {out_dir}")
@@ -280,6 +288,48 @@ class DocsToolsWidget(QWidget):
         else:
             result = _batch.convert_for_ai(files, out_dir, mask=(mode == "mask"))
         self.status.setText(f"{result.summary} → {out_dir}")
+        for src, why in result.failed[:5]:
+            self.status.setText(self.status.text() + f"\n  실패: {src.name} — {why}")
+        self.task_feedback.emit("success" if result.done else "failure")
+
+    def _start_ocr(self, images: list[Path], out_dir: Path):
+        if self._ocr_busy:
+            self.status.setText("지금 스캔 글자를 읽는 중입니다. 끝난 뒤 다시 시작해 주세요.")
+            return
+        self._ocr_busy = True
+        self.batch_btn.setEnabled(False)
+        self.batch_mode.setEnabled(False)
+        self.status.setText(f"스캔 이미지 {len(images)}장에서 글자를 읽는 중입니다. 잠시만 기다려 주세요…")
+
+        def work():
+            try:
+                payload = (_ocr.ocr_images(images, out_dir), out_dir, "")
+            except Exception as exc:  # noqa: BLE001
+                payload = (None, out_dir, str(exc))
+            try:
+                self.ocr_done.emit(payload)
+            except RuntimeError:
+                pass
+
+        try:
+            import threading
+            threading.Thread(target=work, daemon=True, name="docs-ocr").start()
+        except RuntimeError:
+            self._ocr_busy = False
+            self.batch_btn.setEnabled(True)
+            self.batch_mode.setEnabled(True)
+            self.status.setText("글자 인식 작업을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+
+    def _on_ocr_done(self, payload):
+        result, out_dir, error = payload
+        self._ocr_busy = False
+        self.batch_btn.setEnabled(True)
+        self.batch_mode.setEnabled(True)
+        if result is None:
+            self.status.setText(f"글자를 읽지 못했어요: {error}")
+            self.task_feedback.emit("failure")
+            return
+        self.status.setText(f"스캔 글자 읽기 {result.summary} → {out_dir}\n인식 결과는 원본과 꼭 대조해 주세요.")
         for src, why in result.failed[:5]:
             self.status.setText(self.status.text() + f"\n  실패: {src.name} — {why}")
         self.task_feedback.emit("success" if result.done else "failure")

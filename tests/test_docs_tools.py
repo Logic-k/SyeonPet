@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -15,6 +16,7 @@ from syeonpet.docs import official_form as oform
 from syeonpet.docs import compare as cmp_mod
 from syeonpet.docs import batch as batch_mod
 from syeonpet.docs import form_fill as fill_mod
+from syeonpet.docs import ocr as ocr_mod
 
 
 class OfficialRulesTests(unittest.TestCase):
@@ -231,6 +233,100 @@ class PdfExportTests(unittest.TestCase):
             result = batch_mod.convert_to_pdf(batch_mod.collect_documents(p), out_dir)
             self.assertEqual(len(result.done), 1)
             self.assertTrue(result.done[0][1].read_bytes().startswith(b"%PDF"))
+
+
+class OcrTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _make_image(self, path: Path, width: int = 300, height: int = 30) -> Path:
+        from PySide6.QtGui import QColor, QImage
+        image = QImage(width, height, QImage.Format.Format_RGB32)
+        image.fill(QColor("white"))
+        self.assertTrue(image.save(str(path)))
+        return path
+
+    def test_prepare_image_flattens_and_upscales_small_input(self):
+        from PySide6.QtGui import QImage
+        with tempfile.TemporaryDirectory() as d:
+            src = self._make_image(Path(d) / "small.png")
+            out = Path(d) / "prepared.png"
+            ocr_mod._prepare_image(src, out)
+            prepared = QImage(str(out))
+            self.assertFalse(prepared.isNull())
+            self.assertEqual((prepared.width(), prepared.height()), (600, 60))
+
+    def test_ocr_images_writes_markdown_without_touching_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = self._make_image(Path(d) / "scan.png")
+            original = src.read_bytes()
+            calls = []
+
+            def fake_run(command, **kwargs):
+                calls.append(command)
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout=" 첫째 줄 \r\n\r\n둘째 줄\r\n".encode("utf-8"),
+                    stderr=b"")
+
+            with patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                    patch.object(ocr_mod.subprocess, "run", side_effect=fake_run):
+                result = ocr_mod.ocr_images([src], Path(d) / "out")
+
+            self.assertEqual(len(result.done), 1)
+            self.assertEqual(result.failed, [])
+            out = result.done[0][1]
+            self.assertEqual(out.suffix, ".md")
+            content = out.read_text(encoding="utf-8")
+            self.assertIn("첫째 줄\n둘째 줄", content)
+            self.assertIn("원본과 꼭 대조", content)
+            self.assertEqual(src.read_bytes(), original)
+            self.assertIn("-ExecutionPolicy", calls[0])
+            self.assertIn("Bypass", calls[0])
+
+    def test_ocr_failure_is_reported_per_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = self._make_image(Path(d) / "scan.png")
+
+            def fake_run(command, **kwargs):
+                return SimpleNamespace(returncode=1, stdout=b"", stderr="boom".encode("utf-8"))
+
+            with patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                    patch.object(ocr_mod.subprocess, "run", side_effect=fake_run):
+                result = ocr_mod.ocr_images([src], Path(d) / "out")
+
+            self.assertEqual(result.done, [])
+            self.assertEqual(len(result.failed), 1)
+            self.assertIn("실패", result.failed[0][1])
+
+    def test_ocr_rejects_non_image_and_empty_recognition(self):
+        with tempfile.TemporaryDirectory() as d:
+            text_file = Path(d) / "not-image.txt"
+            text_file.write_text("문서", encoding="utf-8")
+            result = ocr_mod.ocr_images([text_file], Path(d) / "out")
+            self.assertEqual(len(result.failed), 1)
+            self.assertIn("이미지 파일만", result.failed[0][1])
+
+            src = self._make_image(Path(d) / "blank.png")
+            with patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                    patch.object(ocr_mod.subprocess, "run",
+                                 return_value=SimpleNamespace(returncode=0, stdout=b"", stderr=b"")):
+                result = ocr_mod.ocr_images([src], Path(d) / "out")
+            self.assertEqual(len(result.failed), 1)
+            self.assertIn("글자를 찾지 못", result.failed[0][1])
+
+    def test_winocr_bridge_is_ascii_and_batch_mode_exposes_ocr(self):
+        script = Path(ocr_mod.__file__).with_name("winocr.ps1")
+        self.assertTrue(script.is_file())
+        script.read_bytes().decode("ascii")
+
+        from syeonpet.docs.docs_ui import DocsToolsWidget
+        widget = DocsToolsWidget()
+        modes = [widget.batch_mode.itemData(i) for i in range(widget.batch_mode.count())]
+        self.assertIn("ocr", modes)
+        widget.deleteLater()
 
 
 if __name__ == "__main__":
