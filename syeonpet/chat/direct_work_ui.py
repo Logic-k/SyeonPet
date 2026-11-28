@@ -1,6 +1,6 @@
 """SyeonPet Novice Direct Work UI Widget.
 
-Novice-first "✨ 바로 도움받기" widget:
+Novice-first "바로 도움받기" widget:
 Generates complete Korean office deliverables directly from simple descriptions,
 preventing the meta-prompt trap, with instant offline templates and safe AI assistance.
 """
@@ -25,18 +25,19 @@ from PySide6.QtWidgets import (
 )
 
 from syeonpet.privacy.detector import detect_pii, mask_pii, summarize_pii
+from syeonpet.ui import theme
 from syeonpet.work.assistant_core import create_direct_draft, SYSTEM as ASSISTANT_SYSTEM
 from syeonpet.work.web_ai_bridge import copy_and_open_web_ai, get_web_ai_targets, GUIDE_MESSAGE
 
 
 CHIPS = [
-    ("📱 학부모·안내 문자", "내일 오후 3시까지 방과후학교 신청 마감 안내 문자 작성해 줘"),
-    ("📧 업무 협조 메일", "교무부에서 각 학년부장님들께 교육과정 평가회 자료 제출 협조 메일 작성해 줘"),
-    ("📄 공문 기안 초안", "2026학년도 1학기 방과후학교 운영 계획 수립 공문 기안 초안 작성해 줘"),
-    ("📝 회의록·할일 정리", "아래 회의 내용을 바탕으로 주요 결정사항과 부서별 할 일 정리해 줘:\n\n"),
-    ("✅ 행사 체크리스트", "학부모 총회 및 학교설명회 준비 체크리스트 만들어 줘"),
-    ("📊 엑셀 수식 질문", "A열이 '완료'이고 B열이 '교무부'인 행의 C열 금액 합계를 구하는 엑셀 수식 알려줘"),
-    ("💬 공손한 표현 다듬기", "이번 주까지 제출 안 하시면 처리 불가합니다. 공손하고 정중하게 바꿔 줘"),
+    ("학부모·안내 문자", "내일 오후 3시까지 방과후학교 신청 마감 안내 문자 작성해 줘"),
+    ("업무 협조 메일", "교무부에서 각 학년부장님들께 교육과정 평가회 자료 제출 협조 메일 작성해 줘"),
+    ("공문 기안 초안", "2026학년도 1학기 방과후학교 운영 계획 수립 공문 기안 초안 작성해 줘"),
+    ("회의록·할일 정리", "아래 회의 내용을 바탕으로 주요 결정사항과 부서별 할 일 정리해 줘:\n\n"),
+    ("행사 체크리스트", "학부모 총회 및 학교설명회 준비 체크리스트 만들어 줘"),
+    ("엑셀 수식 질문", "A열이 '완료'이고 B열이 '교무부'인 행의 C열 금액 합계를 구하는 엑셀 수식 알려줘"),
+    ("공손한 표현 다듬기", "이번 주까지 제출 안 하시면 처리 불가합니다. 공손하고 정중하게 바꿔 줘"),
 ]
 
 
@@ -72,6 +73,21 @@ class DirectWorkWidget(QWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("directWorkWidget")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        scope = "QWidget#directWorkWidget"
+        self.setStyleSheet(
+            f"{scope} {{ background: {theme.css('paper')}; }}"
+            f"{scope} QLabel {{ color: {theme.css('ink')}; }}"
+            f"{scope} QLabel#directWorkHeader {{ font-weight: 600; padding: 2px; }}"
+            + theme.qss_notice(f"{scope} QLabel#piiBanner", "alert")
+            + theme.qss_fields(scope) + theme.qss_actions(scope) + theme.qss_scrollbar(scope)
+            + f"{scope} QScrollArea#chipsScroll, {scope} QWidget#chipsRow {{ background: transparent; border: none; }}"
+            f"{scope} QPushButton[variant=\"chip\"] {{ font-size: 11px; }}"
+            f"{scope} QScrollBar:horizontal {{ background: transparent; height: 6px; }}"
+            f"{scope} QScrollBar::handle:horizontal {{ background: {theme.css('ink', 0.22)};"
+            f" border-radius: 3px; min-width: 24px; }}"
+            f"{scope} QScrollBar::add-line:horizontal, {scope} QScrollBar::sub-line:horizontal {{ width: 0; }}"
+        )
         self._busy = False
         self._sleep_paused = False
         self._current_scale = 10.0
@@ -89,22 +105,25 @@ class DirectWorkWidget(QWidget):
             "프롬프트 몰라도 괜찮아요! 필요한 업무를 편하게 적어주시면 바로 초안·요약·수식을 만들어 드려요."
         )
         self.header_label.setWordWrap(True)
-        self.header_label.setStyleSheet("color: #172b3a; font-weight: 600; padding: 2px;")
+        self.header_label.setObjectName("directWorkHeader")
         layout.addWidget(self.header_label)
 
         # Quick starter chips row
         chips_scroll = QScrollArea()
+        chips_scroll.setObjectName("chipsScroll")
+        chips_scroll.viewport().setAutoFillBackground(False)
         chips_scroll.setWidgetResizable(True)
         chips_scroll.setFixedHeight(38)
         chips_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         chips_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         chips_widget = QWidget()
+        chips_widget.setObjectName("chipsRow")
         chips_layout = QHBoxLayout(chips_widget)
         chips_layout.setContentsMargins(0, 0, 0, 0)
         chips_layout.setSpacing(4)
         for label, template in CHIPS:
             btn = QPushButton(label)
-            btn.setStyleSheet("font-size: 11px; padding: 3px 8px; border-radius: 12px; background: #e3effa; color: #154c79;")
+            btn.setProperty("variant", "chip")
             btn.clicked.connect(lambda checked=False, t=template: self._apply_chip(t))
             chips_layout.addWidget(btn)
         chips_layout.addStretch()
@@ -113,20 +132,19 @@ class DirectWorkWidget(QWidget):
 
         # PII Warning Banner
         self.pii_banner = QLabel()
-        self.pii_banner.setStyleSheet(
-            "background: #fff3cd; color: #856404; border: 1px solid #ffeeba; border-radius: 4px; padding: 4px 6px;"
-        )
+        self.pii_banner.setObjectName("piiBanner")
         self.pii_banner.setWordWrap(True)
         self.pii_banner.hide()
         layout.addWidget(self.pii_banner)
 
         # Input Area with Load File button & Mask PII button
-        input_toolbar = QHBoxLayout()
+        from syeonpet.chat.dialogs import _ActionRow
+        input_toolbar = _ActionRow()
         input_toolbar.addWidget(QLabel("요청 또는 자료:"))
-        self.load_file_btn = QPushButton("📂 파일 내용 불러오기")
+        self.load_file_btn = QPushButton("파일 내용 불러오기")
         self.load_file_btn.clicked.connect(self._open_file_dialog)
         input_toolbar.addWidget(self.load_file_btn)
-        self.mask_pii_btn = QPushButton("🛡️ 개인정보 가리기")
+        self.mask_pii_btn = QPushButton("개인정보 가리기")
         self.mask_pii_btn.clicked.connect(self._mask_pii_action)
         input_toolbar.addWidget(self.mask_pii_btn)
         input_toolbar.addStretch()
@@ -140,14 +158,15 @@ class DirectWorkWidget(QWidget):
         layout.addWidget(self.input, 2)
 
         # Execution Mode & Submit Row
-        exec_row = QHBoxLayout()
+        exec_row = _ActionRow(keep_right=True)
         self.mode_combo = QComboBox()
-        self.mode_combo.addItem("⚡ 즉시 서식 초안 (외부 전송 없음 · 안전)", "offline_direct")
-        self.mode_combo.addItem("🤖 무료 AI로 자연스럽게 작성 (JarvisClaw)", "ai_direct")
-        exec_row.addWidget(self.mode_combo, 1)
+        self.mode_combo.addItem("즉시 서식 초안 (외부 전송 없음 · 안전)", "offline_direct")
+        self.mode_combo.addItem("무료 AI로 자연스럽게 작성 (JarvisClaw)", "ai_direct")
+        exec_row.addWidget(self.mode_combo, 3)
+        exec_row.addStretch()  # keeps the button right-aligned once it wraps
 
-        self.submit_btn = QPushButton("✨ 바로 작성하기")
-        self.submit_btn.setStyleSheet("font-weight: 600; background: #195b83; color: white; padding: 6px 12px; border-radius: 4px;")
+        self.submit_btn = QPushButton("바로 작성하기")
+        self.submit_btn.setProperty("variant", "primary")
         self.submit_btn.clicked.connect(self.submit)
         exec_row.addWidget(self.submit_btn)
         layout.addLayout(exec_row)
@@ -161,17 +180,16 @@ class DirectWorkWidget(QWidget):
         layout.addWidget(self.result, 3)
 
         # Action Buttons Row (wraps at narrow widths instead of clipping)
-        from syeonpet.chat.dialogs import _ActionRow
         action_row = _ActionRow()
-        self.copy_btn = QPushButton("📋 결과 복사")
+        self.copy_btn = QPushButton("결과 복사")
         self.copy_btn.clicked.connect(self._copy_result)
         action_row.addWidget(self.copy_btn)
 
-        self.save_btn = QPushButton("💾 문서로 저장")
+        self.save_btn = QPushButton("문서로 저장")
         self.save_btn.clicked.connect(self._save_to_document)
         action_row.addWidget(self.save_btn)
 
-        self.open_web_btn = QPushButton("🌐 복사 후 웹 AI 열기 ▾")
+        self.open_web_btn = QPushButton("복사 후 웹 AI 열기 ▾")
         web_menu = QMenu(self.open_web_btn)
         for target_id, target_label, _url in get_web_ai_targets():
             web_menu.addAction(target_label,
@@ -190,7 +208,7 @@ class DirectWorkWidget(QWidget):
         text = self.input.toPlainText()
         summary = summarize_pii(text)
         if summary:
-            self.pii_banner.setText(f"⚠️ {summary} - '개인정보 가리기'를 눌러 안전하게 변환할 수 있습니다.")
+            self.pii_banner.setText(f"{summary} - '개인정보 가리기'를 눌러 안전하게 변환할 수 있습니다.")
             self.pii_banner.show()
         else:
             self.pii_banner.hide()

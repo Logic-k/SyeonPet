@@ -536,7 +536,7 @@ class PromptConversationTests(unittest.TestCase):
         self.assertNotIn("\n", example)  # QTextEdit only paints one placeholder line.
         self.assertEqual(self.panel.input.accessibleDescription(), example)
         placeholder_color = self.panel.input.palette().color(QPalette.ColorRole.PlaceholderText)
-        self.assertEqual((placeholder_color.name(), placeholder_color.alpha()), ("#586d7a", 255))
+        self.assertEqual((placeholder_color.name(), placeholder_color.alpha()), ("#7d776d", 255))  # theme muted
         self.assertEqual(self.panel.input.toPlainText(), "")
         self.assertFalse(self.panel.has_pending_work())
         with patch("optimizer_chat.optimize_ai") as ai:

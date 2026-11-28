@@ -4,6 +4,8 @@ from __future__ import annotations
 import html
 import re
 
+from syeonpet.ui import theme
+
 from .rules import (
     CONFIRM_NEEDED,
     _FORBIDDEN_LATER,
@@ -394,7 +396,7 @@ def render_prompt_html(text: str) -> str:
         line = html.escape(raw)
         head = _SECTION_HEAD.match(raw)
         if head:
-            body.append(f'<h3 style="color:#195b83;margin:10px 0 2px 0;">'
+            body.append(f'<h3 style="color:{theme.css("accent_ink")};margin:10px 0 2px 0;">'
                         f'[{head.group(1)}] {html.escape(head.group(2))}</h3>')
             continue
         if not line.strip():
@@ -402,9 +404,9 @@ def render_prompt_html(text: str) -> str:
             continue
         line = _BRACKET_TOKEN.sub(
             lambda m: (
-                f'<b style="background:#fff3cd;color:#6b4e00;">{m.group(0)}</b>'
+                f'<b style="background:{theme.css_solid("alert_soft")};color:{theme.css("alert_ink")};">{m.group(0)}</b>'
                 if m.group(0) == CONFIRM_NEEDED
-                else f'<b style="background:#e4eff8;color:#154c79;">{m.group(0)}</b>'
+                else f'<b style="background:{theme.css_solid("accent_soft")};color:{theme.css("accent_ink")};">{m.group(0)}</b>'
             ),
             line,
         )
@@ -414,7 +416,7 @@ def render_prompt_html(text: str) -> str:
         else:
             body.append(f'<div>{line}</div>')
     return ('<div style="font-family:\'Malgun Gothic\',sans-serif;font-size:10pt;'
-            'color:#172b3a;">' + "".join(body) + "</div>")
+            f'color:{theme.css("ink")};">' + "".join(body) + "</div>")
 
 
 def extract_fillable_slots(text: str) -> list[dict]:

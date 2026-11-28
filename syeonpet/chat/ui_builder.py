@@ -67,6 +67,7 @@ def setup_chat_ui(widget) -> None:
 
     widget.send = QPushButton("션에게 보내기")
     widget.send.setObjectName("primaryAction")
+    widget.send.setProperty("variant", "primary")
     widget.send.clicked.connect(widget.submit)
     widget._other_ai_target = None
     widget.retry_other = QPushButton()
@@ -198,7 +199,7 @@ def setup_chat_ui(widget) -> None:
     task_row.addWidget(widget.detail, 1)
     layout.addLayout(task_row)
 
-    in_row = _ActionRow()
+    in_row = _ActionRow(keep_right=True)
     in_lbl = QLabel("1. 요청 · 추가 조건")
     in_lbl.setObjectName("sectionTitle")
     in_lbl.setBuddy(widget.input)
@@ -211,7 +212,7 @@ def setup_chat_ui(widget) -> None:
     layout.addWidget(widget.input)
     layout.addWidget(widget.inline_notice)
 
-    send_row = _ActionRow()
+    send_row = _ActionRow(keep_right=True)
     send_row.addWidget(widget.retry_other)
     send_row.addWidget(widget.tools_toggle)
     send_row.addStretch()

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QPoint, QSettings, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QSettings, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
@@ -15,6 +15,8 @@ from syeonpet.finder.finder_ui import FileFinderWidget
 from syeonpet.finder.index_engine import FileIndex, build_index
 from syeonpet.work.bag_ui import BagWorkspaceWidget
 from syeonpet.privacy.detector import detect_pii, mask_pii
+from syeonpet.ui import theme
+from syeonpet.chat.dialogs import _ActionRow
 
 try:
     from syeonpet.chat.direct_work_ui import DirectWorkWidget
@@ -51,28 +53,49 @@ class ChatPanel(QWidget):
         self.setMinimumSize(360, 450)
         self.resize(460, 650)
 
-        self.setStyleSheet("""
-            QWidget#promptWindow { background: #f3f6fa; }
-            QLabel#hubHeaderTitle { font-size: 13pt; font-weight: bold; color: #1e3a52; }
-            QLabel#windowControlLabel { color: #344e60; font-size: 9pt; }
-            QPushButton#pinBtn { border: 1px solid #c0d1de; border-radius: 4px; padding: 3px 6px; background: #fff; font-size: 9pt; }
-            QPushButton#pinBtn:checked { background: #e0f2fe; border-color: #38bdf8; color: #0369a1; font-weight: bold; }
-            QPushButton#closeHubBtn { border: 1px solid #c0d1de; border-radius: 4px; padding: 3px 7px; background: #fff; color: #344e60; font-size: 9pt; }
-            QPushButton#closeHubBtn:hover { background: #fee2e2; border-color: #f87171; color: #991b1b; }
-            QPushButton#sectionPill { border: 1px solid #d0dfea; border-radius: 14px; padding: 4px 12px; background: #ffffff; color: #2c4253; font-weight: bold; font-size: 9.5pt; }
-            QPushButton#sectionPill:hover { background: #eaf3f9; border-color: #adc6db; }
-            QPushButton#sectionPill:checked { background: #2563eb; color: #ffffff; border-color: #1d4ed8; }
-            QPushButton#wakePet { background: #ffffff; color: #172b3a; border: 1px solid #8fa5b4; border-radius: 4px; padding: 4px 7px; }
-            QPushButton#wakePet:focus { border: 2px solid #195b83; padding: 3px 6px; }
-        """)
+        top = "QWidget#promptWindow >"
+        group = "QWidget#hubControlGroup >"
+        self.setStyleSheet(
+            f"QWidget#promptWindow {{ background: {theme.css('paper')}; }}"
+            f"QLabel#hubHeaderTitle {{ font-size: 13pt; font-weight: bold; color: {theme.css('ink')}; }}"
+            f"QLabel#windowControlLabel {{ color: {theme.css('muted')}; font-size: 9pt; }}"
+            + theme.qss_fields(top, group) + theme.qss_slider(group) + theme.qss_actions(top)
+            + f"{top} QPushButton#pinBtn, {top} QPushButton#closeHubBtn {{ font-size: 9pt; padding: 3px 5px; min-height: 18px; }}"
+            f"{top} QPushButton#sectionPill {{ border: 1px solid {theme.css('line')}; border-radius: 14px;"
+            f" padding: 4px 12px; min-height: 0px; background: transparent; color: {theme.css('ink')};"
+            f" font-size: 9.5pt; }}"
+            f"{top} QPushButton#sectionPill:focus {{ border-color: {theme.css('line')}; }}"
+            f"{top} QPushButton#sectionPill:hover {{ background: {theme.css('hover')}; }}"
+            f"{top} QPushButton#sectionPill:checked {{ background: {theme.css('accent_soft')};"
+            f" color: {theme.css('accent_ink')}; border-color: {theme.css('accent_soft')}; font-weight: bold; }}"
+            f"QScrollArea#sectionScroll, QScrollArea#conversationScroll {{ background: {theme.css('paper')}; border: none; }}"
+            f"QScrollArea#sectionScroll > QWidget#qt_scrollarea_viewport,"
+            f" QScrollArea#conversationScroll > QWidget#qt_scrollarea_viewport {{ background: {theme.css('paper')}; }}"
+            + theme.qss_scrollbar("QScrollArea#sectionScroll", "QScrollArea#conversationScroll")
+        )
 
+        font = self.font()
+        font.setFamily(theme.FONT_FAMILY)
+        self.setFont(font)
         self._settings = settings if settings is not None else QSettings("SyeonPet", "Conversation")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 7, 8, 8)
         layout.setSpacing(5)
 
-        # 1. Top navigation & accessibility row
-        top_bar = QHBoxLayout()
+        # 1. Top navigation & accessibility row — wraps on narrow windows and
+        # large text; each label stays beside its control.
+        top_bar = _ActionRow()
+        top_bar.setSpacing(4)
+
+        def control_group(*widgets):
+            box = QWidget(self, objectName="hubControlGroup")
+            row = QHBoxLayout(box)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(3)
+            for widget in widgets:
+                row.addWidget(widget)
+            return box
+
         header_title = QLabel("🌱 션 데스크탑 비서", self)
         header_title.setObjectName("hubHeaderTitle")
         # The window title bar already names the hub; an in-body copy only
@@ -81,7 +104,7 @@ class ChatPanel(QWidget):
         top_bar.addStretch()
 
         # Font size combo
-        top_bar.addWidget(QLabel("글자 크기", self, objectName="windowControlLabel"))
+        font_label = QLabel("글자 크기", self, objectName="windowControlLabel")
         self.font_size_combo = QComboBox(self)
         self.font_size_combo.addItems(["보통", "크게", "아주 크게"])
         saved_font = str(self._settings.value("fontSizeChoice", "보통"))
@@ -89,10 +112,10 @@ class ChatPanel(QWidget):
         if idx >= 0:
             self.font_size_combo.setCurrentIndex(idx)
         self.font_size_combo.currentTextChanged.connect(self._on_font_size_changed)
-        top_bar.addWidget(self.font_size_combo)
+        top_bar.addWidget(control_group(font_label, self.font_size_combo))
 
         # Pin always on top toggle button
-        self.pin_button = QPushButton("📌 항상 위", self)
+        self.pin_button = QPushButton(theme.line_icon("pin"), "항상 위", self)
         self.pin_button.setObjectName("pinBtn")
         self.pin_button.setCheckable(True)
         self.pin_button.setChecked(True)
@@ -100,18 +123,18 @@ class ChatPanel(QWidget):
         top_bar.addWidget(self.pin_button)
 
         # Opacity slider
-        top_bar.addWidget(QLabel("창 불투명도", self, objectName="windowControlLabel"))
+        opacity_label = QLabel("창 불투명도", self, objectName="windowControlLabel")
         self.opacity_slider = QSlider(Qt.Orientation.Horizontal, self)
         self.opacity_slider.setAccessibleName("대화창 불투명도")
         self.opacity_slider.setRange(self.MIN_OPACITY, self.MAX_OPACITY)
-        self.opacity_slider.setMaximumWidth(95)
+        self.opacity_slider.setFixedWidth(56)
         self.opacity_slider.setSingleStep(5)
         self.opacity_value = QLabel(self, objectName="windowControlLabel")
         self.opacity_value.setMinimumWidth(self.opacity_value.fontMetrics().horizontalAdvance("100%"))
-        top_bar.addWidget(self.opacity_slider)
-        top_bar.addWidget(self.opacity_value)
-        self.close_button = QPushButton("✕ 닫기", self)
+        top_bar.addWidget(control_group(opacity_label, self.opacity_slider, self.opacity_value))
+        self.close_button = QPushButton(theme.line_icon("close"), "닫기", self)
         self.close_button.setObjectName("closeHubBtn")
+        self.close_button.setProperty("variant", "ghost")
         self.close_button.setAccessibleName("비서 창 닫기")
         self.close_button.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.close_button.clicked.connect(self.close)
@@ -127,14 +150,15 @@ class ChatPanel(QWidget):
         self.button_group.setExclusive(True)
 
         sections = [
-            ("work", "✨ 바로 도움받기"),
-            ("finder", "🔍 내 파일 찾기"),
-            ("bag", "🎒 할 일 · 메모"),
-            ("docs", "📄 문서 도구"),
+            ("work", "help", "바로 도움받기"),
+            ("finder", "search", "내 파일 찾기"),
+            ("bag", "note", "할 일 · 메모"),
+            ("docs", "document", "문서 도구"),
         ]
-        for position, (key, title) in enumerate(sections):
-            btn = QPushButton(title, self)
+        for position, (key, icon, title) in enumerate(sections):
+            btn = QPushButton(theme.line_icon(icon), title, self)
             btn.setObjectName("sectionPill")
+            btn.setIconSize(QSize(14, 14))
             btn.setCheckable(True)
             btn.clicked.connect(lambda _, k=key: self.open_section(k))
             self.section_buttons[key] = btn
@@ -159,6 +183,7 @@ class ChatPanel(QWidget):
         def _section_scroll(widget: QWidget) -> QScrollArea:
             """Wrap a section so short windows scroll instead of clipping controls."""
             scroll = QScrollArea(self)
+            scroll.setObjectName("sectionScroll")
             scroll.setWidgetResizable(True)
             scroll.setFrameShape(QFrame.Shape.NoFrame)
             scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -202,14 +227,8 @@ class ChatPanel(QWidget):
         self.conversation_scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.conversation_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.conversation_scroll.setWidgetResizable(True)
-        self.conversation_scroll.setStyleSheet("""
-            QScrollArea#conversationScroll { background: #f3f6fa; border: none; }
-            QScrollBar:vertical { background: #e3ebf0; width: 12px; margin: 0; }
-            QScrollBar::handle:vertical { background: #6b8494; min-height: 24px; border-radius: 5px; }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: #e3ebf0; }
-        """)
         self.conversation_scroll.setWidget(self.prompt_conversation)
+        self.conversation_scroll.viewport().installEventFilter(self)
         self.section_stack.addWidget(self.conversation_scroll)
 
         layout.addWidget(self.section_stack, 1)
@@ -313,6 +332,18 @@ class ChatPanel(QWidget):
 
     def _set_opacity(self, value: int):
         self._apply_opacity(value, persist=True)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Resize and obj is self.conversation_scroll.viewport():
+            self._fit_result_to_view()
+        return super().eventFilter(obj, event)
+
+    def _fit_result_to_view(self):
+        """Keep the result box and its heading within one screenful, so a
+        small window can show the whole result when it arrives."""
+        prompt = self.prompt_conversation
+        room = self.conversation_scroll.viewport().height() - prompt.copy.sizeHint().height() - 16
+        prompt.result.setMaximumHeight(max(prompt.result.minimumHeight(), room))
 
     def _show_result(self):
         result = self.prompt_conversation.result

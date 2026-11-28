@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 from optimizer_core import utf16_length
 from syeonpet.chat.dialogs import _ActionRow, sync_topmost_parent
 from syeonpet.privacy.detector import mask_pii, summarize_pii
+from syeonpet.ui import theme
 from .assembler import (
     _TONE_CHIPS,
     alternative_types,
@@ -74,42 +75,34 @@ from .widgets import (
     build_chip_button,
 )
 
-_FLOW_STYLES = """
-    QDialog#flowDialog { background: #f3f6fa; color: #172b3a; }
-    QDialog#flowDialog QLabel { color: #172b3a; }
-    QLabel#flowTitle { font-size: 12pt; font-weight: 600; }
-    QLabel#flowSection { font-weight: 600; }
-    QLabel#flowMuted { color: #4a6375; }
-    QLabel#flowNotice { background: #eef4d9; color: #46520f; border: 1px solid #b9c88a;
-        border-radius: 4px; padding: 5px 7px; }
-    QLabel#flowInlineError { background: #fff1ed; color: #722c1d;
-        border: 1px solid #c38170; border-radius: 4px; padding: 4px 6px; }
-    QLabel#flowWarningBanner { background: #fff3cd; color: #7a4f01;
-        border: 1px solid #e6c675; border-radius: 4px; padding: 4px 6px; }
-    QLabel#flowSuccessBanner { background: #e8f4ec; color: #1f5130;
-        border: 1px solid #a8d4b7; border-radius: 4px; padding: 4px 6px; }
-    QFrame#questionCard { background: #ffffff; border: 1px solid #c4d3dd; border-radius: 6px; }
-    QFrame#tunerPanel, QFrame#flowSubPanel { background: #eaf1f6; border: 1px solid #c4d3dd; border-radius: 6px; }
-    QPushButton#flowChip { background: #f8fbfd; color: #195b83; border: 1px solid #b8cedd;
-        border-radius: 11px; padding: 3px 9px; font-size: 9pt; }
-    QPushButton#flowChip:hover { background: #e4edf3; border-color: #195b83; }
-    QPlainTextEdit, QTextEdit, QLineEdit, QTextBrowser {
-        background: #ffffff; color: #172b3a; border: 1px solid #9aaebc; border-radius: 4px;
-        padding: 4px; selection-background-color: #195b83; selection-color: #ffffff; }
-    QPushButton { background: #ffffff; color: #172b3a; border: 1px solid #8fa5b4;
-        border-radius: 4px; padding: 5px 9px; }
-    QPushButton:hover { background: #e4edf3; }
-    QPushButton:focus { border: 2px solid #195b83; }
-    QPushButton:checked { background: #d9eaf4; border-color: #195b83; }
-    QPushButton#flowPrimary { background: #195b83; color: #ffffff; border-color: #195b83;
-        font-weight: 600; }
-    QPushButton#flowPrimary:hover { background: #124969; }
-    QPushButton#flowPrimary:disabled { background: #d5e0e6; color: #425a6a; }
-    QPushButton:disabled { background: #e9eef2; color: #526a79; border-color: #afbec8; }
-    QScrollBar:vertical { background: #dce5eb; width: 11px; margin: 0; }
-    QScrollBar::handle:vertical { background: #6a8394; min-height: 20px; border-radius: 5px; }
-    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-"""
+_S = "QDialog#flowDialog"
+_FLOW_STYLES = (
+    f"{_S} {{ background: {theme.css('paper')}; color: {theme.css('ink')}; }}"
+    f"{_S} QLabel {{ color: {theme.css('ink')}; }}"
+    f"{_S} QLabel#flowTitle {{ font-size: 12pt; font-weight: 600; }}"
+    f"{_S} QLabel#flowSection {{ font-weight: 600; }}"
+    f"{_S} QLabel#flowMuted {{ color: {theme.css('muted')}; }}"
+    + theme.qss_notice(f"{_S} QLabel#flowNotice", "quiet")
+    + theme.qss_notice(f"{_S} QLabel#flowInlineError", "alert")
+    + theme.qss_notice(f"{_S} QLabel#flowWarningBanner", "alert")
+    + theme.qss_notice(f"{_S} QLabel#flowSuccessBanner", "accent")
+    + f"{_S} QFrame#questionCard {{ background: {theme.css('field')};"
+    f" border: 1px solid {theme.css('line')}; border-radius: {theme.RADIUS['s']}px; }}"
+    f"{_S} QFrame#tunerPanel, {_S} QFrame#flowSubPanel {{ background: {theme.css('hover')};"
+    f" border: 1px solid {theme.css('line')}; border-radius: {theme.RADIUS['s']}px; }}"
+    f"{_S} QScrollArea {{ background: transparent; border: none; }}"
+    f"{_S} QScrollArea > QWidget#qt_scrollarea_viewport,"
+    f" {_S} QScrollArea > QWidget#qt_scrollarea_viewport > QWidget {{ background: {theme.css('paper')}; }}"
+    + theme.qss_fields(_S) + theme.qss_actions(_S) + theme.qss_scrollbar(_S)
+    + f"{_S} QPushButton[variant=\"chip\"] {{ font-size: 9pt; }}"
+)
+
+
+def _set_variant(button, variant: str) -> None:
+    """Switch a button between the primary/secondary/ghost/chip tiers."""
+    button.setProperty("variant", variant)
+    button.style().unpolish(button)
+    button.style().polish(button)
 
 
 class _QuestionCard(QFrame):
@@ -124,10 +117,10 @@ class _QuestionCard(QFrame):
         layout.setSpacing(3)
         title = f"{index}. {question['title']}" + ("  (없으면 비워두세요)" if question.get("optional") else "")
         self.title_label = QLabel(title)
-        self.title_label.setStyleSheet("font-weight:600;color:#172b3a;")
+        self.title_label.setStyleSheet(f"font-weight:600;color:{theme.css('ink')};")
         layout.addWidget(self.title_label)
         self.reason_label = QLabel("묻는 이유: " + question["reason"])
-        self.reason_label.setStyleSheet("color:#4a6375;")
+        self.reason_label.setStyleSheet(f"color:{theme.css('muted')};")
         self.reason_label.setWordWrap(True)
         layout.addWidget(self.reason_label)
         self.answer = QPlainTextEdit()
@@ -140,7 +133,7 @@ class _QuestionCard(QFrame):
             row = QHBoxLayout()
             row.setSpacing(4)
             hint = QLabel("예시 칩 — 누르면 답에 들어가요")
-            hint.setStyleSheet("color:#4a6375;font-size:9pt;")
+            hint.setStyleSheet(f"color:{theme.css('muted')};font-size:9pt;")
             row.addWidget(hint)
             row.addStretch()
             layout.addLayout(row)
@@ -150,6 +143,7 @@ class _QuestionCard(QFrame):
             self.chip_buttons = []
             for chip in question["chips"]:
                 button = QPushButton(chip)
+                button.setProperty("variant", "chip")
                 button.setAccessibleName(f"예시: {chip}")
                 button.clicked.connect(lambda _checked=False, text=chip: self._fill(text))
                 self.chip_buttons.append(button)
@@ -198,6 +192,9 @@ class FlowDialog(QDialog):
         self.setWindowTitle("단계별 완성형 도우미")
         self.setAccessibleName("진단·되묻기·완성형 단계 도우미")
         self.setStyleSheet(_FLOW_STYLES)
+        font = self.font()
+        font.setFamily(theme.FONT_FAMILY)
+        self.setFont(font)
         self.resize(560, 640)
         self._provider_getter = provider_getter or (lambda: ("offline", None))
         self._on_finished = on_finished
@@ -278,14 +275,14 @@ class FlowDialog(QDialog):
         layout.addLayout(starter_row)
 
         tools_row = QHBoxLayout()
-        self.load_file_btn = QPushButton("📂 파일 불러오기")
+        self.load_file_btn = QPushButton("파일 불러오기")
         self.load_file_btn.setToolTip("한글(.hwpx)·워드·엑셀·PDF·텍스트 문서 본문을 가져와 요청으로 씁니다.")
         self.load_file_btn.clicked.connect(self._import_file)
         tools_row.addWidget(self.load_file_btn)
-        self.paste_btn = QPushButton("📋 붙여넣기")
+        self.paste_btn = QPushButton("붙여넣기")
         self.paste_btn.clicked.connect(self._paste_into_input)
         tools_row.addWidget(self.paste_btn)
-        self.mask_input_pii_btn = QPushButton("🛡️ 개인정보 가리기")
+        self.mask_input_pii_btn = QPushButton("개인정보 가리기")
         self.mask_input_pii_btn.clicked.connect(self._mask_input_pii)
         self.mask_input_pii_btn.hide()
         tools_row.addWidget(self.mask_input_pii_btn)
@@ -311,6 +308,7 @@ class FlowDialog(QDialog):
         row.addStretch()
         self.start_button = QPushButton("진단 시작")
         self.start_button.setObjectName("flowPrimary")
+        self.start_button.setProperty("variant", "primary")
         self.start_button.setAccessibleName("한 줄 요청 진단 시작")
         self.start_button.clicked.connect(self._start)
         row.addWidget(self.start_button)
@@ -348,7 +346,7 @@ class FlowDialog(QDialog):
         self.percent_label.setObjectName("flowTitle")
         diag_row.addWidget(self.percent_label)
         self.work_layout.addLayout(diag_row)
-        top_row = QHBoxLayout()
+        top_row = _ActionRow()
         self.step_label = QLabel()
         self.step_label.setObjectName("flowMuted")
         top_row.addWidget(self.step_label, 1)
@@ -359,12 +357,14 @@ class FlowDialog(QDialog):
             self.type_combo.addItem(spec["label"], spec["id"])
         self.type_combo.currentIndexChanged.connect(self._on_type_changed)
         top_row.addWidget(self.type_combo)
-        self.edit_input_button = QPushButton("✏️ 원문 수정")
+        self.edit_input_button = QPushButton("원문 수정")
+        self.edit_input_button.setProperty("variant", "ghost")
         self.edit_input_button.setToolTip("적어 둔 요청 문장을 지우지 않고 입력 화면으로 돌아갑니다.")
         self.edit_input_button.clicked.connect(self._edit_original)
         top_row.addWidget(self.edit_input_button)
         self.restart_button = QPushButton("다른 요청 입력하기")
         self.restart_button.setAccessibleName("새 요청으로 돌아가기")
+        self.restart_button.setProperty("variant", "ghost")
         self.restart_button.clicked.connect(self._restart)
         top_row.addWidget(self.restart_button)
         self.work_layout.addLayout(top_row)
@@ -449,12 +449,14 @@ class FlowDialog(QDialog):
         self.pref_clear = QPushButton("기억한 답변 지우기")
         self.pref_clear.setAccessibleName("이 유형에서 기억한 답변 지우기")
         self.pref_clear.setToolTip("이 기기에만 저장된, 이 유형의 반복 답변을 지웁니다.")
+        self.pref_clear.setProperty("variant", "ghost")
         self.pref_clear.clicked.connect(self._clear_preferences)
         self.pref_clear.hide()
         bottom.addWidget(self.pref_clear)
         bottom.addStretch()
         self.generate_button = QPushButton("완성형 만들기")
         self.generate_button.setObjectName("flowPrimary")
+        self.generate_button.setProperty("variant", "primary")
         self.generate_button.clicked.connect(self._generate)
         bottom.addWidget(self.generate_button)
         self.work_layout.addLayout(bottom)
@@ -496,17 +498,18 @@ class FlowDialog(QDialog):
         scroll.setWidget(content)
         outer.addWidget(scroll, 1)
 
-        head = QHBoxLayout()
+        head = _ActionRow()
         self.result_title = QLabel()
         self.result_title.setObjectName("flowTitle")
         head.addWidget(self.result_title, 1)
         self.back_button = QPushButton()
         self.back_button.setAccessibleName("이전 화면으로 돌아가기")
+        self.back_button.setProperty("variant", "ghost")
         self.back_button.clicked.connect(self._back)
         self.back_button.hide()
         head.addWidget(self.back_button)
         self.complete_label = QLabel("")  # filled by _render_record from real answers
-        self.complete_label.setStyleSheet("font-weight:600;color:#2f6b3a;")
+        self.complete_label.setStyleSheet(f"font-weight:600;color:{theme.css('accent_ink')};")
         head.addWidget(self.complete_label)
         layout.addLayout(head)
         self.result_type_label = QLabel()
@@ -551,17 +554,21 @@ class FlowDialog(QDialog):
         self.quality_bar.supplement_requested.connect(self._append_missing_conditions)
         layout.addWidget(self.quality_bar)
 
-        view_row = QHBoxLayout()
+        view_row = _ActionRow(keep_right=True)
         self.view_toggle = QPushButton("문서 형태로 보기")
         self.view_toggle.setCheckable(True)
         self.view_toggle.toggled.connect(self._toggle_render)
         view_row.addWidget(self.view_toggle)
         view_row.addStretch()
         self.copy_button = QPushButton("프롬프트 복사")
+        # The page's one primary action, handed to next_step_button while a
+        # composite request still has steps left.
+        self.copy_button.setProperty("variant", "primary")
         self.copy_button.clicked.connect(self._copy)
         self.save_button = QPushButton("보관함에 저장")
         self.save_button.clicked.connect(self._save)
         self.new_button = QPushButton("새 요청으로 돌아가기")
+        self.new_button.setProperty("variant", "ghost")
         self.new_button.clicked.connect(self._restart)
         view_row.addWidget(self.new_button)
         view_row.addWidget(self.save_button)
@@ -569,16 +576,16 @@ class FlowDialog(QDialog):
         layout.addLayout(view_row)
 
         sub_view_row = _ActionRow()
-        self.apply_to_chat_button = QPushButton("💬 대화창에 바로 넣기")
+        self.apply_to_chat_button = QPushButton("대화창에 바로 넣기")
         self.apply_to_chat_button.setToolTip("보관함에 저장하지 않고 대화창 결과 목록으로 바로 보냅니다.")
         self.apply_to_chat_button.clicked.connect(self._apply_to_chat)
         self.apply_to_chat_button.setVisible(self._on_finished is not None)
         sub_view_row.addWidget(self.apply_to_chat_button)
-        self.export_doc_button = QPushButton("💾 문서로 저장")
+        self.export_doc_button = QPushButton("문서로 저장")
         self.export_doc_button.setToolTip("완성된 프롬프트를 한글(.hwpx)·텍스트·마크다운 파일로 저장합니다.")
         self.export_doc_button.clicked.connect(self._export_document)
         sub_view_row.addWidget(self.export_doc_button)
-        self.mask_result_pii_button = QPushButton("🛡️ 개인정보 가리기")
+        self.mask_result_pii_button = QPushButton("개인정보 가리기")
         self.mask_result_pii_button.clicked.connect(self._mask_result_pii)
         self.mask_result_pii_button.hide()
         sub_view_row.addWidget(self.mask_result_pii_button)
@@ -614,6 +621,7 @@ class FlowDialog(QDialog):
         self.refine_button.setToolTip("AI 정리로 다듬습니다. AI 방식이 선택돼 있고 전송을 확인해야만 요청이 나갑니다.")
         self.refine_button.clicked.connect(self._refine)
         self.refine_cancel = QPushButton("취소")
+        self.refine_cancel.setProperty("variant", "ghost")
         self.refine_cancel.clicked.connect(lambda: self.refine_input.clear())
         refine_row.addWidget(self.refine_input, 1)
         refine_row.addWidget(self.refine_button)
@@ -638,6 +646,7 @@ class FlowDialog(QDialog):
 
         self.next_step_button = QPushButton()
         self.next_step_button.setObjectName("flowPrimary")
+        self.next_step_button.setProperty("variant", "primary")
         self.next_step_button.clicked.connect(self._next_segment)
         self.next_step_button.hide()
         layout.addWidget(self.next_step_button)
@@ -728,7 +737,7 @@ class FlowDialog(QDialog):
         summary = summarize_pii(raw) if raw.strip() else ""
         if summary:
             self.input_pii_banner.setText(
-                f"⚠️ 개인정보({summary})가 감지되었어요. 외부 AI를 쓸 계획이라면 '🛡️ 개인정보 가리기'를 먼저 눌러 주세요."
+                f"개인정보({summary})가 감지되었어요. 외부 AI를 쓸 계획이라면 '개인정보 가리기'를 먼저 눌러 주세요."
             )
             self.input_pii_banner.show()
             self.mask_input_pii_btn.show()
@@ -897,7 +906,7 @@ class FlowDialog(QDialog):
             if w is not None:
                 w.setParent(None)
                 w.deleteLater()
-        lbl = QLabel("🪪 내 정보 카드:")
+        lbl = QLabel("내 정보 카드:")
         lbl.setObjectName("flowMuted")
         self.profile_row_layout.addWidget(lbl)
         try:
@@ -999,6 +1008,7 @@ class FlowDialog(QDialog):
                 buttons = []
                 for option in axis["options"]:
                     button = QPushButton(option)
+                    button.setProperty("variant", "chip")
                     button.setCheckable(True)
                     button.setAccessibleName(axis["title"] + ": " + option)
                     buttons.append(button)
@@ -1019,6 +1029,7 @@ class FlowDialog(QDialog):
         tone_buttons = []
         for label in _TONE_CHIPS:
             button = QPushButton(label)
+            button.setProperty("variant", "chip")
             button.setCheckable(True)
             tone_buttons.append(button)
             tone_row.addWidget(button)
@@ -1068,7 +1079,7 @@ class FlowDialog(QDialog):
         self._sync_counter()
         self.pages.setCurrentIndex(self.PAGE_GENERATING)
         for label in self.stage_labels:
-            label.setStyleSheet("color:#4a6375;")
+            label.setStyleSheet(f"color:{theme.css('muted')};")
         self._gen_stage = 0
         self._advance_stage()
 
@@ -1076,7 +1087,7 @@ class FlowDialog(QDialog):
         if self.pages.currentIndex() != self.PAGE_GENERATING:
             return
         if self._gen_stage < len(self.stage_labels):
-            self.stage_labels[self._gen_stage].setStyleSheet("color:#172b3a;font-weight:600;")
+            self.stage_labels[self._gen_stage].setStyleSheet(f"color:{theme.css('ink')};font-weight:600;")
             self._gen_stage += 1
             self._defer(320, self._advance_stage)
         else:
@@ -1143,8 +1154,8 @@ class FlowDialog(QDialog):
         total = rec.get("total", 0)
         self.complete_label.setText(_completion_text(answered, total))
         self.complete_label.setStyleSheet(
-            "font-weight:600;color:#2f6b3a;" if total <= 0 or answered >= total
-            else "font-weight:600;color:#8a6d1a;")
+            f"font-weight:600;color:{theme.css('accent_ink')};" if total <= 0 or answered >= total
+            else f"font-weight:600;color:{theme.css('alert_ink')};")
         provider, _profile = self._provider_getter()
         # AI 다듬기는 진행 중인 단계의 맥락만 쓰므로 완료 결과 열람 중에는 잠근다.
         self.refine_input.setEnabled(current)
@@ -1158,6 +1169,8 @@ class FlowDialog(QDialog):
             self.next_step_button.show()
         else:
             self.next_step_button.hide()
+        _set_variant(self.copy_button,
+                     "primary" if self.next_step_button.isHidden() else "secondary")
         self.back_button.setVisible(not current)
         self._refresh_alt_types(rec.get("type", self._diag.get("type", "generic")), enabled=current)
         self._refresh_result_helpers()
@@ -1223,6 +1236,7 @@ class FlowDialog(QDialog):
             if rec.get("saved_text") == rec["text"]:
                 text += " · 저장됨"
             button = QPushButton(text)
+            button.setProperty("variant", "chip")
             button.setCheckable(True)
             button.setChecked(index == viewing)
             button.setAccessibleName(f"{index + 1}단계 결과 다시 열기")
@@ -1334,7 +1348,7 @@ class FlowDialog(QDialog):
             if rec is not None and rec.get("total", 0) > 0:
                 rec["answered"] = rec["total"]
             self.complete_label.setText("완성도 100%")
-            self.complete_label.setStyleSheet("font-weight:600;color:#2f6b3a;")
+            self.complete_label.setStyleSheet(f"font-weight:600;color:{theme.css('accent_ink')};")
         self.result_status.setText("채운 내용을 프롬프트에 반영했어요.")
         self._refresh_result_helpers()
 
@@ -1410,7 +1424,7 @@ class FlowDialog(QDialog):
         self._accept_if_done(result, label, prompt)
         self.apply_to_chat_button.setText("넣음")
         self.result_status.setText("완성형 프롬프트를 대화창 결과 목록에 넣었어요.")
-        self._defer(1500, lambda: self.apply_to_chat_button.setText("💬 대화창에 바로 넣기"))
+        self._defer(1500, lambda: self.apply_to_chat_button.setText("대화창에 바로 넣기"))
 
     def _export_document(self) -> None:
         text = self.result_edit.toPlainText()
@@ -1548,7 +1562,7 @@ class FlowDialog(QDialog):
         text = self.result_edit.toPlainText()
         copied = open_external(key, text)
         name = dict((k, n) for k, n, _u in EXTERNAL_AI)[key]
-        pii_warn = " ⚠️ 개인정보가 포함돼 있는지 확인해 주세요." if summarize_pii(text) else ""
+        pii_warn = " 개인정보가 포함돼 있는지 확인해 주세요." if summarize_pii(text) else ""
         self.result_status.setText(
             f"{name}을(를) 열었어요. 내용이 자동으로 들어가지 않으면 Ctrl+V로 직접 붙여 주세요.{pii_warn}"
             if copied else f"{name}을(를) 열었어요. 복사가 안 됐으면 '프롬프트 복사'로 직접 복사해 주세요.{pii_warn}")
@@ -1608,7 +1622,7 @@ class FlowDialog(QDialog):
         service = _service_label(provider, profile)
         pii_summary = summarize_pii(detail_text)
         extra_notice = (
-            f"주의: {pii_summary}가 감지되었습니다. 실명·식별정보를 '🛡️ 개인정보 가리기'로 치환하는 것을 권장합니다."
+            f"주의: {pii_summary}가 감지되었습니다. 실명·식별정보를 '개인정보 가리기'로 치환하는 것을 권장합니다."
             if pii_summary else ""
         )
         msg_box = _facade_attr("QMessageBox", QMessageBox)

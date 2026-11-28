@@ -17,17 +17,18 @@ from PySide6.QtWidgets import (
 )
 
 from syeonpet.chat.dialogs import _ActionRow, sync_topmost_parent
+from syeonpet.ui import theme
 from .assembler import apply_slot_fills, extract_fillable_slots, inspect_prompt_quality
 from .preferences import PreferenceStore
 
 INPUT_STARTERS: tuple[tuple[str, str], ...] = (
-    ("📊 주간 업무 보고", "이번 주에 한 일을 정리해서 과장님께 낼 부서 주간보고 써줘"),
-    ("📱 학부모 안내문", "우리 학교 방과후학교 프로그램 안내 가정통신문 만들어줘"),
-    ("📝 교무회의 회의록", "오늘 교무회의 내용을 회의록으로 정리해줘"),
-    ("💬 학부모 상담 회신", "학부모가 상담을 신청했는데 정중한 답변 문자 써줘"),
-    ("📑 공문 답변 초안", "교육청에서 온 공문에 우리 학교 답변 초안 써줘"),
-    ("📅 사업·예산 계획", "내년도 교육지원 사업 추진 계획서 초안 작성해줘"),
-    ("📚 수업·활동 지도안", "초등 5학년 국어 수업 학습 활동 지도안 만들어줘"),
+    ("주간 업무 보고", "이번 주에 한 일을 정리해서 과장님께 낼 부서 주간보고 써줘"),
+    ("학부모 안내문", "우리 학교 방과후학교 프로그램 안내 가정통신문 만들어줘"),
+    ("교무회의 회의록", "오늘 교무회의 내용을 회의록으로 정리해줘"),
+    ("학부모 상담 회신", "학부모가 상담을 신청했는데 정중한 답변 문자 써줘"),
+    ("공문 답변 초안", "교육청에서 온 공문에 우리 학교 답변 초안 써줘"),
+    ("사업·예산 계획", "내년도 교육지원 사업 추진 계획서 초안 작성해줘"),
+    ("수업·활동 지도안", "초등 5학년 국어 수업 학습 활동 지도안 만들어줘"),
 )
 
 REFINE_PRESETS: tuple[tuple[str, str], ...] = (
@@ -106,6 +107,7 @@ class ProfileCardDialog(QDialog):
         footer.addWidget(self.status_lbl, 1)
         self.save_card_btn = QPushButton("카드 저장")
         self.save_card_btn.setObjectName("flowPrimary")
+        self.save_card_btn.setProperty("variant", "primary")
         self.save_card_btn.clicked.connect(self._save_card)
         self.close_btn = QPushButton("닫기")
         self.close_btn.clicked.connect(self.accept)
@@ -204,8 +206,9 @@ class SlotFillBar(QFrame):
         head = QHBoxLayout()
         self.title_lbl = QLabel()
         self.title_lbl.setObjectName("flowSection")
+        self.title_lbl.setWordWrap(True)
         head.addWidget(self.title_lbl, 1)
-        self.apply_btn = QPushButton("✨ 빈칸 반영하기")
+        self.apply_btn = QPushButton("빈칸 반영하기")
         self.apply_btn.clicked.connect(self._on_apply)
         head.addWidget(self.apply_btn)
         outer.addLayout(head)
@@ -280,15 +283,15 @@ class PromptQualityBar(QFrame):
             return
         if not self._missing_literals:
             self.status_lbl.setText(f"✓ 원문·답변의 핵심 조건 {total}건이 프롬프트에 모두 포함됐어요.")
-            self.status_lbl.setStyleSheet("color: #2f6b3a; font-weight: 600;")
+            self.status_lbl.setStyleSheet(f"color: {theme.css('accent_ink')}; font-weight: 600;")
             self.fix_btn.hide()
             self.show()
             return
         preview = ", ".join(self._missing_literals[:4])
         if len(self._missing_literals) > 4:
             preview += f" 외 {len(self._missing_literals) - 4}건"
-        self.status_lbl.setText(f"⚠️ 원문 조건 중 빠진 항목: {preview}")
-        self.status_lbl.setStyleSheet("color: #8a5300; font-weight: 600;")
+        self.status_lbl.setText(f"원문 조건 중 빠진 항목: {preview}")
+        self.status_lbl.setStyleSheet(f"color: {theme.css('alert_ink')}; font-weight: 600;")
         self.fix_btn.show()
         self.show()
 
@@ -302,5 +305,6 @@ def build_chip_button(text: str, *, checkable: bool = False) -> QPushButton:
     """Create a uniform secondary chip button used across flow panels."""
     btn = QPushButton(text)
     btn.setObjectName("flowChip")
+    btn.setProperty("variant", "chip")
     btn.setCheckable(checkable)
     return btn

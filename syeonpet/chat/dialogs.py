@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from optimizer_core import utf16_length
+from syeonpet.ui import theme
 
 
 def sync_topmost_parent(dialog: QWidget, parent: QWidget | None) -> None:
@@ -18,28 +19,24 @@ def sync_topmost_parent(dialog: QWidget, parent: QWidget | None) -> None:
         if bool(host.windowFlags() & Qt.WindowType.WindowStaysOnTopHint):
             dialog.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
 
-CHAT_STYLE = """
-QWidget#promptConversation { background: #f3f6fa; }
-QWidget#promptConversation > QLabel { color: #172b3a; }
-QWidget#promptConversation > QLabel#sectionTitle { color: #172b3a; font-weight: 600; }
-QWidget#promptConversation > QLabel#providerNote { color: #344e60; }
-QWidget#promptConversation > QLabel#inlineNotice { background: #fff1ed;
-    color: #722c1d; border: 1px solid #c38170; border-radius: 4px; padding: 4px 6px; }
-QWidget#promptConversation > QTextEdit, QWidget#promptConversation > QComboBox {
-    background: #ffffff; color: #172b3a;
-    border: 1px solid #9aaebc; border-radius: 4px; padding: 4px;
-    selection-background-color: #195b83; selection-color: #ffffff;
-}
-QWidget#promptConversation > QTextEdit:focus, QWidget#promptConversation > QComboBox:focus { border: 2px solid #195b83; padding: 3px; }
-QWidget#promptConversation > QTextEdit#requestInput { placeholder-text-color: #586d7a; }
-QWidget#promptConversation > QTextEdit:disabled, QWidget#promptConversation > QComboBox:disabled { background: #e9eef2; color: #425a6a; }
-QWidget#promptConversation > QTextEdit#statusText { background: #eaf1f6; color: #172b3a; }
-QWidget#promptConversation > QTextEdit QScrollBar:vertical { background: #e5edf2; width: 11px; margin: 0; }
-QWidget#promptConversation > QTextEdit QScrollBar::handle:vertical { background: #6a8394; min-height: 20px; border-radius: 5px; }
-QWidget#promptConversation > QPushButton { min-height: 28px; }
-QWidget#promptConversation > QPushButton#primaryAction { font-weight: 600; }
-QWidget#promptConversation > QWidget#fillPanel { background: #eaf1f6; border: 1px solid #9aaebc; border-radius: 4px; }
-"""
+_SCOPE = "QWidget#promptConversation >"
+_FILL = "QWidget#fillPanel >"
+CHAT_STYLE = (
+    f"QWidget#promptConversation {{ background: {theme.css('paper')}; }}"
+    f"{_SCOPE} QLabel {{ color: {theme.css('ink')}; }}"
+    f"{_SCOPE} QLabel#sectionTitle {{ color: {theme.css('ink')}; font-weight: 600; }}"
+    f"{_SCOPE} QLabel#providerNote {{ color: {theme.css('muted')}; }}"
+    + theme.qss_notice(f"{_SCOPE} QLabel#inlineNotice", "alert")
+    + theme.qss_fields(_SCOPE, _FILL)
+    + f"{_SCOPE} QTextEdit#requestInput {{ placeholder-text-color: {theme.css('muted')}; }}"
+    f"{_SCOPE} QTextEdit#statusText {{ background: {theme.css('hover')}; color: {theme.css('ink')};"
+    f" border-color: {theme.css('line')}; }}"
+    + theme.qss_scrollbar(f"{_SCOPE} QTextEdit")
+    + theme.qss_actions(_SCOPE, _FILL)
+    + f"QWidget#promptConversation > QWidget#fillPanel {{ background: {theme.css('hover')};"
+    f" border: 1px solid {theme.css('line')}; border-radius: {theme.RADIUS['s']}px; }}"
+    f"{_FILL} QLabel {{ color: {theme.css('ink')}; }}"
+)
 
 _CONDITION_LABELS = {"purpose": "목적", "audience": "대상", "format": "형식", "deadline": "기한"}
 _ROLE_HEADING = "확정된 문의·답변 역할 (사용자 확인):"
@@ -60,9 +57,14 @@ _SETTINGS_ERROR = ("AI 연결 설정이나 계정 정보를 읽지 못해 요청
 
 
 class _ActionRow(QLayout):
-    """Wrap existing controls at their native size hints, without a new widget."""
-    def __init__(self):
+    """Wrap existing controls at their native size hints, without a new widget.
+
+    With *keep_right*, a stretch just before a line break moves down with the
+    wrapped controls, so right-aligned actions stay right-aligned.
+    """
+    def __init__(self, keep_right: bool = False):
         super().__init__()
+        self._keep_right = keep_right
         self._items = []
         self._stretches = {}
         self.setContentsMargins(0, 0, 0, 0)
@@ -125,8 +127,10 @@ class _ActionRow(QLayout):
             hint = item.sizeHint().expandedTo(item.minimumSize())
             width = hint.width()
             if row and used + spacing + width > rect.width():
+                carried = ([row.pop()] if self._keep_right and len(row) > 1
+                           and row[-1][0].widget() is None else [])
                 rows.append(row)
-                row, used = [], 0
+                row, used = carried, 0
             row.append((item, width, hint.height()))
             used += width + (spacing if len(row) > 1 else 0)
         if row:
