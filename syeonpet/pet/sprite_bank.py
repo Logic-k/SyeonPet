@@ -18,6 +18,18 @@ from PySide6.QtGui import QColor, QPainter, QPixmap, QRegion
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent.parent))
 ASSETS = ROOT / "assets"
 
+# Packaged playback as (source frame, ms). Idle holds one pose and lets the
+# procedural breath carry it, with a blink (the ^^ frame) every few seconds and
+# a rare sideways glance; sleep nods slowly from the slumped frames only, so the
+# "zzz" no longer pops in and out with the upright first frame.
+IDLE_PLAYBACK = ((0, 3400), (2, 140), (0, 4000), (6, 900), (0, 2800),
+                 (2, 130), (0, 180), (2, 130), (0, 3600))
+SLEEP_PLAYBACK = ((1, 700), (2, 650), (3, 1300), (2, 650))
+# Breaths per radian of the monotonic clock: a resting breath is about 4 s,
+# a sleeping one about 5 s, a dangling one quicker.
+BREATH_RATE = {"idle": 1.5, "sleep": 1.2, "liesleep": 1.2, "drag": 2.0}
+TRANSITION_MS = {"landing": 300.0, "walk_start": 300.0, "walk_stop": 340.0}
+
 
 class SpriteBank:
     """Loads sprite-sheet-alpha.png + manifest.json emitted by sprite-gen compose-atlas."""
@@ -26,6 +38,7 @@ class SpriteBank:
         self.assets_dir = Path(assets)
         self.sheet = QPixmap(str(self.assets_dir / "sprite-sheet-alpha.png"))
         manifest = json.loads((self.assets_dir / "manifest.json").read_text(encoding="utf-8"))
+        self._frame_fit = manifest.get("frame_fit")
         layout = manifest["frame_layout"]["rows"]
         anim = manifest["animation"]["rows"]
         self.states: dict[str, dict] = {}
@@ -64,17 +77,24 @@ class SpriteBank:
             if state in self.states:
                 self.states[state]["render_scale"] = scale
                 self.states[state]["render_anchor"] = (128, 245)
-        for state, sequence in (("sleep", (0, 1, 2, 3, 2, 1)),
-                                ("liesleep", (0, 2, 4, 5, 3, 1)),
-                                ("stretch", (0, 1, 2, 3, 2, 4, 5)),
-                                ("bow", (0, 1, 2, 3, 2, 4, 5))):
+        self._apply_frame_fits()
+        sequences = [("idle", tuple(i for i, _ in IDLE_PLAYBACK), 8),
+                     ("sleep", tuple(i for i, _ in SLEEP_PLAYBACK), 4),
+                     ("liesleep", (0, 2, 4, 5, 3, 1), 6),
+                     ("stretch", (0, 1, 2, 3, 2, 4, 5), 6),
+                     ("bow", (0, 1, 2, 3, 2, 4, 5), 6)]
+        for state, sequence, count in sequences:
             meta = self.states.get(state)
-            if meta is None or len(meta["frames"]) != (4 if state == "sleep" else 6):
+            if meta is None or len(meta["frames"]) != count:
                 continue
             durations = [meta["durations"][i % len(meta["durations"])] for i in sequence]
-            if state == "liesleep":
+            if state == "idle":
+                durations = [ms for _, ms in IDLE_PLAYBACK]
+            elif state == "sleep":
+                durations = [ms for _, ms in SLEEP_PLAYBACK]
+            elif state == "liesleep":
                 durations = [300, 300, 450, 300, 300, 450]
-            elif state != "sleep":
+            else:
                 durations[4] = 140
             meta["playback"] = {
                 "frames": [meta["frames"][i] for i in sequence],
@@ -82,7 +102,36 @@ class SpriteBank:
                 "loop": meta["loop"],
                 "source_indices": sequence,
                 **{k: meta[k] for k in ("render_scale", "render_anchor") if k in meta},
+                **({"fit": [meta["fit"][i] for i in sequence]} if "fit" in meta else {}),
             }
+
+    def _apply_frame_fits(self) -> None:
+        """Per-frame (scale, dx, dy) from the manifest's ``frame_fit``.
+
+        The sprite generator stretched every pose of a row to one box height, so
+        crouches grew and stretched-out poses shrank. These cell-pixel fits
+        (x' = scale * x + dx after any render_scale) restore one body size and
+        re-centre poses its box centring pushed sideways. Pixels, hashes and
+        outfits stay untouched: the fit is drawn after the outfit.
+        """
+        table = self._frame_fit if isinstance(self._frame_fit, dict) else {}
+        for state, rows in table.items():
+            meta = self.states.get(state)
+            if meta is None or not isinstance(rows, list) or len(rows) != len(meta["frames"]):
+                continue
+            fits = []
+            for row in rows:
+                if (not isinstance(row, list) or len(row) != 3
+                        or any(type(v) not in (int, float) or not math.isfinite(v) for v in row)
+                        or not 0.5 <= row[0] <= 1.5 or abs(row[1]) > 128 or abs(row[2]) > 128):
+                    break
+                fits.append((float(row[0]), float(row[1]), float(row[2])))
+            else:
+                if any(fit != (1.0, 0.0, 0.0) for fit in fits):
+                    meta["fit"] = fits
+        for source, reverse in (("sleep_bridge", "wake_bridge"), ("turn_bridge", "turn_front")):
+            if "fit" in self.states.get(source, {}) and reverse in self.states:
+                self.states[reverse]["fit"] = list(reversed(self.states[source]["fit"]))
 
     def _load_optional_thinking(self, assets: Path) -> None:
         self._load_optional_row(assets / "thinking", "thinking", loop=True)
@@ -160,6 +209,17 @@ def compute_mask_region(scaled_pm: QPixmap, state: str, facing_left: bool,
     return QRegion(region)
 
 
+def transition_envelope(kind: str, t: float) -> float:
+    """0..1..0 over a transition; landing squashes fast and eases back slowly."""
+    t = min(1.0, max(0.0, t))
+    if kind == "landing":
+        if t < 0.3:
+            u = t / 0.3
+            return u * u * (3 - 2 * u)
+        return 0.5 * (1 + math.cos(math.pi * (t - 0.3) / 0.7))
+    return math.sin(math.pi * t) ** 2
+
+
 def compute_proc_fx(state: str, motion_amp: float, reduced_motion: bool,
                     facing_left: bool, phase: float,
                     transition_kind: str | None,
@@ -173,22 +233,22 @@ def compute_proc_fx(state: str, motion_amp: float, reduced_motion: bool,
         res = (1.0, 1.0, math.sin(phase * 2 * math.pi * 2) * 1.4 * a, 0.0, -2.5 * bob * a)
     elif state == "dance":
         res = (1.0, 1.0, math.sin(phase * 2 * math.pi) * 3.0 * a, 0.0, 0.0)
-    elif state in ("idle", "sleep", "liesleep", "drag"):
-        b = math.sin(time.monotonic() * 2.0) * a
+    elif state in BREATH_RATE:
+        b = math.sin(time.monotonic() * BREATH_RATE[state]) * a
         res = (1.0 + 0.008 * b, 1.0 + 0.012 * b, 0.0, 0.0, 0.0)
     else:
         res = (1.0, 1.0, 0.0, 0.0, 0.0)
-    if transition_kind is None:
+    if transition_kind is None or transition_duration <= 0:
         return res
-    env = math.sin(math.pi * min(1.0, transition_elapsed / transition_duration)) ** 2 * a
+    env = transition_envelope(transition_kind, transition_elapsed / transition_duration) * a
     sx, sy, rot, dx, dy = res
     fac = -1 if facing_left else 1
     if transition_kind == "landing":
-        sx, sy = sx + 0.035 * env, sy - 0.045 * env
+        sx, sy = sx + 0.025 * env, sy - 0.032 * env
     elif transition_kind == "walk_start":
-        sx, sy, rot = sx - 0.012 * env, sy + 0.018 * env, rot + 1.2 * fac * env
-    else:
-        sx, sy, rot = sx + 0.012 * env, sy - 0.018 * env, rot - 0.8 * fac * env
+        sx, sy, rot = sx - 0.01 * env, sy + 0.014 * env, rot + 1.0 * fac * env
+    elif transition_kind == "walk_stop":
+        sx, sy, rot = sx + 0.01 * env, sy - 0.014 * env, rot - 0.6 * fac * env
     return sx, sy, rot, dx, dy
 
 

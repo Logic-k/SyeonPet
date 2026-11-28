@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication
 
 from bubble import SpeechBubble
 from pet import ASSETS, PetWidget, SpriteBank
+from syeonpet.pet.sprite_bank import TRANSITION_MS
 from test_pet_motion import FakeBank
 
 
@@ -108,7 +109,8 @@ class MotionContinuityTests(unittest.TestCase):
 
     def test_packaged_recovery_sequences_keep_original_source_pixmaps(self):
         bank = SpriteBank(ASSETS)
-        for state, sequence in (("sleep", (0, 1, 2, 3, 2, 1)),
+        for state, sequence in (("idle", (0, 2, 0, 6, 0, 2, 0, 2, 0)),
+                                ("sleep", (1, 2, 3, 2)),
                                 ("liesleep", (0, 2, 4, 5, 3, 1)),
                                 ("stretch", (0, 1, 2, 3, 2, 4, 5)),
                                 ("bow", (0, 1, 2, 3, 2, 4, 5))):
@@ -284,7 +286,7 @@ class MotionContinuityTests(unittest.TestCase):
         with patch("pet.time.monotonic", return_value=self.pet._last_tick + .05):
             self.pet._on_tick()
         self.assertLess(self.pet._proc_fx()[1], 1)
-        for _ in range(4):
+        for _ in range(math.ceil(TRANSITION_MS["landing"] / 50)):
             with patch("pet.time.monotonic", return_value=self.pet._last_tick + .05):
                 self.pet._on_tick()
         self.assertIsNone(self.pet._transition_kind)

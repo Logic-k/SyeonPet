@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QWidget
 
 from syeonpet.pet.companion_care import HEAD_ZONE_RATIO, HeartParticle, PettingTracker, paint_hearts
 from syeonpet.pet.quick_bar import TimerBadge, paint_timer_badge
-from syeonpet.pet.sprite_bank import (ASSETS, SpriteBank, blend_pixmaps,
+from syeonpet.pet.sprite_bank import (ASSETS, TRANSITION_MS, SpriteBank, blend_pixmaps,
                                       compute_mask_region, compute_proc_fx,
                                       integrate_physics_step)
 from wardrobe import (decorate_frame, pack_root, read_pack_choice, read_wardrobe_choice,
@@ -38,6 +38,9 @@ class PetWidget(QWidget):
 
     GRAVITY, BOUNCE, GROUND_FRICTION = 2600.0, 0.32, 0.80
     MAX_PHYSICS_STEP, MAX_ANIMATION_STEP_MS, MAX_THROW_SPEED = 0.05, 50.0, 1800.0
+    # A new state's breath/bob/sway takes over from the old one over this long,
+    # so stopping a walk or waking up never snaps the body by a few pixels.
+    FX_BLEND_MS = 240.0
 
     def __init__(self, sprites: SpriteBank, display_size: int = 168, wardrobe_settings=None):
         super().__init__()
@@ -68,6 +71,8 @@ class PetWidget(QWidget):
         self._completed_cycles = 0
         self._transition_kind: str | None = None
         self._transition_duration = 180.0
+        self._fx_from: tuple[float, float, float, float, float] | None = None
+        self._fx_blend_elapsed = 0.0
         self.time_scale, self.crossfade, self.BLEND_MS = 1.0, False, 40
         self.motion_amp, self.reduced_motion = 0.8, False
         self._last_tick = time.monotonic()
@@ -137,15 +142,22 @@ class PetWidget(QWidget):
         pm = meta["frames"][idx % len(meta["frames"])]
         pm = decorate_frame(pm, self.wardrobe_choice)
         scale = meta.get("render_scale", 1.0)
-        if scale != 1.0:
+        fits = meta.get("fit")
+        fit = fits[idx % len(fits)] if fits else (1.0, 0.0, 0.0)
+        if scale != 1.0 or fit != (1.0, 0.0, 0.0):
+            # Drawn after the outfit, so clothes follow the pose's size fix.
             canvas = QPixmap(pm.size())
             canvas.fill(Qt.GlobalColor.transparent)
             painter = QPainter(canvas)
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            ax, ay = meta["render_anchor"]
-            painter.translate(ax, ay)
-            painter.scale(scale, scale)
-            painter.translate(-ax, -ay)
+            fit_scale, fit_dx, fit_dy = fit
+            painter.translate(fit_dx, fit_dy)
+            painter.scale(fit_scale, fit_scale)
+            if scale != 1.0:
+                ax, ay = meta["render_anchor"]
+                painter.translate(ax, ay)
+                painter.scale(scale, scale)
+                painter.translate(-ax, -ay)
             painter.drawPixmap(0, 0, pm)
             painter.end()
             pm = canvas
@@ -238,10 +250,11 @@ class PetWidget(QWidget):
                 scaled.width(), scaled.height())
 
     def _mask_region(self, idx: int) -> QRegion:
+        settling = self._transition_kind or ("blend" if self._fx_from is not None else None)
         return compute_mask_region(
             self._scaled_pm(idx), self.state, self.facing_left, idx,
             self.motion_amp, self.reduced_motion, self.display_size,
-            self._transition_kind, self._mask_cache)
+            settling, self._mask_cache)
 
     def _update_mask(self):
         meta = self._animation_meta()
@@ -298,6 +311,7 @@ class PetWidget(QWidget):
             self.frame_idx = 0
             self._frame_elapsed = 0.0
             self._transition_kind = None
+            self._fx_from = None
         else:
             self.tick.start()
         self._update_mask()
@@ -321,6 +335,12 @@ class PetWidget(QWidget):
                 self._transition_kind = None
                 self._update_mask()
             self.update()
+        if self._fx_from is not None:
+            self._fx_blend_elapsed += max(0.0, presented_ms)
+            if self._fx_blend_elapsed >= self.FX_BLEND_MS:
+                self._fx_from = None
+                self._update_mask()
+            self.update()
         nxt, t = self._blend_info() if self.crossfade else (None, 0.0)
         blend_next = nxt if t > 0 else None
         if blend_next != self._mask_blend_next:
@@ -331,6 +351,9 @@ class PetWidget(QWidget):
     def set_state(self, state: str):
         if state == self.state or not self.sprites.has(state):
             return
+        moving = not self.reduced_motion and math.isfinite(self.motion_amp) and self.motion_amp > 0
+        self._fx_from = self._proc_fx() if moving and state != "still" else None
+        self._fx_blend_elapsed = 0.0
         self.state = state
         self.frame_idx = 0
         self._frame_elapsed = 0.0
@@ -340,7 +363,9 @@ class PetWidget(QWidget):
         self._last_tick = time.monotonic()
         self.update()
 
-    def play_transition(self, kind: str, duration_ms: float = 180.0) -> None:
+    def play_transition(self, kind: str, duration_ms: float | None = None) -> None:
+        if duration_ms is None:
+            duration_ms = TRANSITION_MS.get(kind, 0.0)
         if (kind not in ("landing", "walk_start", "walk_stop")
                 or self.reduced_motion or not math.isfinite(duration_ms) or duration_ms <= 0
                 or not math.isfinite(self.motion_amp) or self.motion_amp <= 0):
@@ -360,10 +385,15 @@ class PetWidget(QWidget):
         return (passed / total) % 1.0
 
     def _proc_fx(self):
-        return compute_proc_fx(
+        fx = compute_proc_fx(
             self.state, self.motion_amp, self.reduced_motion, self.facing_left,
             self._cycle_phase(), self._transition_kind,
             self._transition_elapsed, self._transition_duration)
+        if self._fx_from is None or self.reduced_motion or self.state == "still":
+            return fx
+        t = min(1.0, self._fx_blend_elapsed / self.FX_BLEND_MS)
+        ease = 1.0 - (1.0 - t) ** 3
+        return tuple(old + (new - old) * ease for old, new in zip(self._fx_from, fx))
 
     def _advance_frame(self, dt_ms: float):
         if (self.reduced_motion or self.state == "still" or not math.isfinite(dt_ms) or dt_ms <= 0
