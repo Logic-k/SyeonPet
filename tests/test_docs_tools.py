@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -450,6 +451,299 @@ class OcrTests(unittest.TestCase):
                 self.assertIn("원본과 꼭 대조", widget.status.text())
         finally:
             widget.deleteLater()
+
+    def test_recognized_text_strips_only_one_title_and_one_notice(self):
+        with tempfile.TemporaryDirectory() as d:
+            md = Path(d) / "scan_글자인식.md"
+            md.write_text(f"# scan.pdf\n\n> {ocr_mod.OCR_NOTICE}\n\n"
+                          "# 인식된 첫 줄도 샵으로 시작\n## 1쪽\n\n본문", encoding="utf-8")
+            self.assertEqual(ocr_mod.recognized_text(md),
+                             "# 인식된 첫 줄도 샵으로 시작\n## 1쪽\n\n본문")
+            md.write_text("# a.png\n\n# 둘째 제목처럼 보이는 본문\n본문", encoding="utf-8")
+            self.assertEqual(ocr_mod.recognized_text(md), "# 둘째 제목처럼 보이는 본문\n본문")
+
+    def test_review_follow_up_creates_missing_out_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            md = Path(d) / "scan_글자인식.md"
+            md.write_text(f"# scan.png\n\n> {ocr_mod.OCR_NOTICE}\n\n예산: 1500000원\n", encoding="utf-8")
+            out_dir = Path(d) / "새 폴더" / "검수"
+            res = ocr_mod.follow_up("review", batch_mod.BatchResult(done=[(md, md)]), out_dir)
+            self.assertEqual(res.failed, [])
+            self.assertEqual(res.done[0][1].parent, out_dir)
+
+
+class ScanPdfOcrTests(unittest.TestCase):
+    """스캔 PDF → 쪽 이미지 → OCR → 쪽 순서대로 한 파일 (WinRT는 가짜로 대신한다)."""
+
+    _SCAN_LINES = "학부모 연수 안내\r\n문의: 010-1234-5678\r\n예산: 1500000원\r\n"
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _make_pdf(self, path: Path) -> Path:
+        path.write_bytes(b"%PDF-1.4 scanned pages, no text layer\n")
+        return path
+
+    def _fake_run(self, pages=3, fail=(), open_error=False, render_timeout=False, ocr_text=None):
+        """subprocess.run 대역: winpdf.ps1은 쪽 PNG를 만들고 winocr.ps1은 글자를 돌려준다."""
+        import subprocess
+        from PySide6.QtGui import QColor, QImage
+        calls = {"render_dirs": [], "chunks": []}
+
+        def run(command, **kwargs):
+            script = Path(command[command.index("-File") + 1]).name
+            if script == "winocr.ps1":
+                text = self._SCAN_LINES if ocr_text is None else ocr_text
+                return SimpleNamespace(returncode=0, stdout=text.encode("utf-8"), stderr=b"")
+            self.assertEqual(script, "winpdf.ps1")
+            arg = lambda name, default=None: (command[command.index(name) + 1]  # noqa: E731
+                                              if name in command else default)
+            if open_error:
+                return SimpleNamespace(returncode=1, stdout=b"",
+                                       stderr="The file is password protected.".encode("utf-8"))
+            if arg("-Count") == "0":
+                return SimpleNamespace(returncode=0, stdout=f"PAGES {pages}\r\n".encode(), stderr=b"")
+            if render_timeout:
+                raise subprocess.TimeoutExpired(command, kwargs.get("timeout"))
+            out_dir, first, count = Path(arg("-OutDir")), int(arg("-First")), int(arg("-Count"))
+            calls["render_dirs"].append(out_dir)
+            calls["chunks"].append((first, count))
+            lines = [f"PAGES {pages}"]
+            # 일부러 뒤쪽부터 알려 줘도 결과는 쪽 순서대로 합쳐져야 한다
+            for number in reversed(range(first, min(pages, first + count - 1) + 1)):
+                if number in fail:
+                    lines.append(f"FAIL {number} Render failed on this page.")
+                    continue
+                image = QImage(400 + number, 60, QImage.Format.Format_RGB32)
+                image.fill(QColor("white"))
+                self.assertTrue(image.save(str(out_dir / f"page-{number:04d}.png")))
+                lines.append(f"PAGE {number}")
+            return SimpleNamespace(returncode=0, stdout="\r\n".join(lines).encode(), stderr=b"")
+
+        return run, calls
+
+    def _page_text_by_image(self, image, language="ko-KR", timeout=45):
+        number = int(Path(image).stem.split("-")[1])
+        return f"{number}쪽 첫 줄\n{number}쪽 둘째 줄"
+
+    def test_pdf_and_bridge_script_are_collected_and_shipped(self):
+        script = Path(ocr_mod.__file__).with_name("winpdf.ps1")
+        script.read_bytes().decode("ascii")
+        self.assertIn("Windows.Data.Pdf", script.read_text(encoding="ascii"))
+        import importlib.util
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("syeon_build_release_pdf", root / "tools/build_release.py")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        self.assertIn("syeonpet/docs/winpdf.ps1", builder.TOOL_DATA)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)
+            for name in ("b 스캔.PDF", "a 사진.png", "c 메모.txt", "d 표.hwpx"):
+                (p / name).write_bytes(b"x")
+            (p / "폴더.pdf").mkdir()
+            self.assertEqual([x.name for x in batch_mod.collect_ocr_sources(p)],
+                             ["a 사진.png", "b 스캔.PDF"])
+            self.assertEqual([x.name for x in batch_mod.collect_images(p)], ["a 사진.png"])
+
+    def test_pages_are_merged_in_order_and_failed_page_is_marked(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = self._make_pdf(Path(d) / "가정통신문 스캔.pdf")
+            original = src.read_bytes()
+            run, calls = self._fake_run(pages=5, fail={2})
+            seen = []
+            with patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                    patch.object(ocr_mod, "_PDF_CHUNK", 2), \
+                    patch.object(ocr_mod.subprocess, "run", side_effect=run), \
+                    patch.object(ocr_mod, "recognize_image", side_effect=self._page_text_by_image):
+                result = ocr_mod.ocr_images([src], Path(d) / "_변환결과", progress=seen.append)
+
+            self.assertEqual(result.failed, [])
+            self.assertEqual(len(result.done), 1)
+            out = result.done[0][1]
+            self.assertEqual(out.name, "가정통신문 스캔_글자인식.md")
+            content = out.read_text(encoding="utf-8")
+            self.assertTrue(content.startswith(f"# 가정통신문 스캔.pdf\n\n> {ocr_mod.OCR_NOTICE}\n\n## 1쪽\n"))
+            heads = [content.index(f"## {n}쪽") for n in range(1, 6)]
+            self.assertEqual(heads, sorted(heads))
+            self.assertIn("## 1쪽\n\n1쪽 첫 줄\n1쪽 둘째 줄\n\n## 2쪽\n\n[이 쪽은 읽지 못했습니다 — "
+                          "쪽을 이미지로 바꾸지 못했습니다: Render failed on this page.]\n\n## 3쪽\n\n3쪽 첫 줄",
+                          content)
+            self.assertTrue(content.endswith("5쪽 첫 줄\n5쪽 둘째 줄\n"))
+            self.assertEqual(result.warnings, [(src, "읽지 못한 쪽 2쪽")])
+            self.assertEqual(calls["chunks"], [(1, 2), (3, 2), (5, 1)])
+            self.assertEqual(seen, [f"가정통신문 스캔.pdf {n}/5쪽 읽는 중" for n in range(1, 6)])
+            # 쪽 이미지는 임시 폴더에만 생기고 끝나면 지워진다. 원본 PDF는 그대로다.
+            self.assertTrue(calls["render_dirs"])
+            self.assertFalse(any(folder.exists() for folder in calls["render_dirs"]))
+            self.assertNotIn(Path(d), [folder.parent for folder in calls["render_dirs"]])
+            self.assertEqual(src.read_bytes(), original)
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["_변환결과", "가정통신문 스캔.pdf"])
+
+    def test_page_limit_unreadable_and_broken_pdfs(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = self._make_pdf(Path(d) / "긴 문서.pdf")
+            run, calls = self._fake_run(pages=250)
+            with patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                    patch.object(ocr_mod, "MAX_PDF_PAGES", 3), \
+                    patch.object(ocr_mod.subprocess, "run", side_effect=run), \
+                    patch.object(ocr_mod, "recognize_image", side_effect=self._page_text_by_image):
+                result = ocr_mod.ocr_images([src], Path(d) / "out")
+            content = result.done[0][1].read_text(encoding="utf-8")
+            self.assertIn("## 3쪽", content)
+            self.assertNotIn("## 4쪽", content)
+            self.assertIn("[전체 250쪽 중 앞 3쪽만 읽었습니다]", content)
+            self.assertEqual(result.warnings, [(src, "전체 250쪽 중 앞 3쪽만 읽었습니다")])
+            self.assertEqual(calls["chunks"], [(1, 3)])
+
+            cases = {
+                "암호.pdf": (dict(open_error=True), "PDF를 열지 못했습니다"),
+                "느림.pdf": (dict(render_timeout=True), "오래 걸려 중단"),
+                "빈 쪽.pdf": (dict(ocr_text=""), "모든 쪽을 읽지 못했습니다: 글자를 찾지 못했습니다"),
+            }
+            for name, (options, reason) in cases.items():
+                with self.subTest(name=name):
+                    bad = self._make_pdf(Path(d) / name)
+                    run, _calls = self._fake_run(pages=2, **options)
+                    with patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                            patch.object(ocr_mod.subprocess, "run", side_effect=run):
+                        result = ocr_mod.ocr_images([bad], Path(d) / "out-bad")
+                    self.assertEqual(result.done, [])
+                    self.assertEqual(result.failed[0][0], bad)
+                    self.assertIn(reason, result.failed[0][1])
+            self.assertEqual(list((Path(d) / "out-bad").iterdir()), [])
+
+    def test_pdf_result_flows_into_follow_ups_with_line_breaks(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = self._make_pdf(Path(d) / "연수 안내 스캔.pdf")
+            out_dir = Path(d) / "_변환결과"
+            run, _calls = self._fake_run(pages=2)
+            with patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                    patch.object(ocr_mod.subprocess, "run", side_effect=run):
+                read = ocr_mod.ocr_images([src], out_dir)
+            self.assertEqual(read.failed, [])
+            ai = ocr_mod.follow_up("ai", read, out_dir)
+            masked = ocr_mod.follow_up("mask", read, out_dir)
+            review = ocr_mod.follow_up("review", read, out_dir)
+            for res in (ai, masked, review):
+                self.assertEqual(res.failed, [])
+            body = "학부모 연수 안내\n문의: 010-1234-5678\n예산: 1500000원"
+            ai_text = ai.done[0][1].read_text(encoding="utf-8")
+            self.assertIn(f"## 1쪽\n\n{body}\n\n## 2쪽\n\n{body}", ai_text)
+            masked_text = masked.done[0][1].read_text(encoding="utf-8")
+            self.assertNotIn("010-1234-5678", masked_text)
+            self.assertRegex(masked_text, r"## 2쪽\n\n학부모 연수 안내\n문의: [^\n]*가림[^\n]*\n예산: 1500000원")
+            report = review.done[0][1].read_text(encoding="utf-8")
+            self.assertIn("1,500,000원", report)
+            self.assertIn("원본과 꼭 대조", report)
+
+    def test_batch_card_reads_pdfs_and_images_with_page_progress(self):
+        from PySide6.QtGui import QColor, QImage
+        from PySide6.QtWidgets import QApplication
+        import time
+        from syeonpet.docs import docs_ui
+        from syeonpet.docs.docs_ui import DocsToolsWidget
+        widget = DocsToolsWidget()
+        try:
+            index = widget.batch_mode.findData("ocr")
+            self.assertIn("PDF", widget.batch_mode.itemText(index))
+            widget.batch_mode.setCurrentIndex(index)
+            widget.ocr_next.setCurrentIndex(widget.ocr_next.findData("ai"))
+            with tempfile.TemporaryDirectory() as d:
+                folder = Path(d) / "스캔 모음"
+                folder.mkdir()
+                src = self._make_pdf(folder / "가 통신문.pdf")
+                image = QImage(300, 30, QImage.Format.Format_RGB32)
+                image.fill(QColor("white"))
+                self.assertTrue(image.save(str(folder / "나 사진.png")))
+                run, _calls = self._fake_run(pages=3, fail={3})
+                statuses = []
+                widget.ocr_progress.connect(lambda _line: statuses.append(widget.status.text()))
+                with patch.object(docs_ui.QFileDialog, "getExistingDirectory", return_value=str(folder)), \
+                        patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                        patch.object(ocr_mod.subprocess, "run", side_effect=run):
+                    widget.batch_btn.click()
+                    self.assertFalse(widget.batch_btn.isEnabled())
+                    self.assertIn("스캔 이미지 1장·스캔 PDF 1개", widget.status.text())
+                    deadline = time.time() + 20
+                    while widget._ocr_busy and time.time() < deadline:
+                        QApplication.processEvents()
+                        time.sleep(0.01)
+                self.assertFalse(widget._ocr_busy)
+                self.assertTrue(widget.batch_btn.isEnabled())
+                self.assertTrue(any("가 통신문.pdf 2/3쪽 읽는 중 (1/2번째 파일)" in s for s in statuses))
+                out_dir = folder / "_변환결과"
+                self.assertEqual(sorted(p.name for p in out_dir.iterdir()), [
+                    "가 통신문_글자인식.md", "가 통신문_글자인식_AI용.md",
+                    "나 사진_글자인식.md", "나 사진_글자인식_AI용.md"])
+                status = widget.status.text()
+                self.assertIn("스캔 글자 읽기 2개 완료", status)
+                self.assertIn("이어서 AI용 텍스트 2개 완료", status)
+                self.assertIn("일부만 읽음: 가 통신문.pdf — 읽지 못한 쪽 3쪽", status)
+                self.assertIn("원본과 꼭 대조", status)
+                self.assertEqual(src.read_bytes(), b"%PDF-1.4 scanned pages, no text layer\n")
+        finally:
+            widget.deleteLater()
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows 내장 PDF·OCR이 있는 PC에서만")
+class ScanPdfOcrWindowsTests(unittest.TestCase):
+    """실제 Windows.Data.Pdf + WinRT OCR 경로. 쓸 수 없는 환경이면 건너뛴다."""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _page(self, path: Path, family: str, lines: list[str]) -> Path:
+        from PySide6.QtGui import QColor, QFont, QImage, QPainter
+        image = QImage(1240, 1754, QImage.Format.Format_RGB32)
+        image.fill(QColor("white"))
+        painter = QPainter(image)
+        painter.setPen(QColor("black"))
+        painter.setFont(QFont(family, 40))
+        for row, line in enumerate(lines):
+            painter.drawText(120, 240 + row * 180, line)
+        painter.end()
+        self.assertTrue(image.save(str(path)))
+        return path
+
+    def test_real_scanned_pdf_reads_pages_in_order_in_korean_path(self):
+        from PySide6.QtGui import QFontDatabase
+        from syeonpet.docs.pdf_export import export_images_to_pdf
+        font = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "Fonts" / "malgun.ttf"
+        if not font.is_file():
+            self.skipTest("맑은 고딕 글꼴이 없어 시험 쪽을 그릴 수 없음")
+        families = QFontDatabase.applicationFontFamilies(QFontDatabase.addApplicationFont(str(font)))
+        if not families:
+            self.skipTest("글꼴을 불러오지 못함")
+        with tempfile.TemporaryDirectory(prefix="스캔시험-") as d:
+            folder = Path(d) / "스캔 문서"
+            folder.mkdir()
+            pages = [self._page(Path(d) / f"{n}.png", families[0], lines) for n, lines in (
+                (1, ["첫째 쪽 안내", "번호 11223"]),
+                (2, ["둘째 쪽 급식", "번호 44556"]),
+            )]
+            pdf = export_images_to_pdf(pages, folder / "겨울 가정통신문.pdf")
+            original = pdf.read_bytes()
+            try:
+                self.assertEqual(ocr_mod.pdf_page_count(pdf), 2)
+            except ocr_mod.OcrError as exc:
+                self.skipTest(f"Windows PDF 읽기를 쓸 수 없음: {exc}")
+            result = ocr_mod.ocr_images(batch_mod.collect_ocr_sources(folder), folder / "_변환결과")
+            if result.failed and "언어" in result.failed[0][1]:
+                self.skipTest(result.failed[0][1])
+            self.assertEqual(result.failed, [])
+            self.assertEqual(result.warnings, [])
+            content = result.done[0][1].read_text(encoding="utf-8")
+            first, second = content.index("## 1쪽"), content.index("## 2쪽")
+            self.assertLess(first, second)
+            self.assertIn("11223", content[first:second])
+            self.assertIn("44556", content[second:])
+            self.assertEqual(pdf.read_bytes(), original)
+            ai = ocr_mod.follow_up("ai", result, folder / "_변환결과")
+            self.assertIn("## 2쪽\n\n", ai.done[0][1].read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

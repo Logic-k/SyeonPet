@@ -17,6 +17,7 @@ SUPPORTED_EXTS = {".txt", ".md", ".hwp", ".hwpx", ".docx", ".xlsx", ".csv", ".pp
 class BatchResult:
     done: list[tuple[Path, Path]] = field(default_factory=list)   # (src, out)
     failed: list[tuple[Path, str]] = field(default_factory=list)  # (src, reason)
+    warnings: list[tuple[Path, str]] = field(default_factory=list)  # 완료했지만 일부를 못 읽음
 
     @property
     def summary(self) -> str:
@@ -132,3 +133,15 @@ def collect_images(folder: str | Path) -> list[Path]:
     from syeonpet.docs.pdf_export import is_image_file
     folder = Path(folder)
     return sorted(p for p in folder.iterdir() if p.is_file() and is_image_file(p))
+
+
+def is_pdf_file(path: Path) -> bool:
+    return Path(path).suffix.lower() == ".pdf"
+
+
+def collect_ocr_sources(folder: str | Path) -> list[Path]:
+    """Scanned images and PDFs under ``folder`` for OCR, in name order."""
+    from syeonpet.docs.pdf_export import is_image_file
+    folder = Path(folder)
+    return sorted(p for p in folder.iterdir()
+                  if p.is_file() and (is_image_file(p) or is_pdf_file(p)))

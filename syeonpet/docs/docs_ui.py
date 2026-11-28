@@ -48,10 +48,12 @@ class DocsToolsWidget(QWidget):
 
     task_feedback = Signal(str)
     ocr_done = Signal(object)
+    ocr_progress = Signal(str)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self._ocr_busy = False
+        self._ocr_status_head = ""
         self.setObjectName("docsToolsWidget")
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
@@ -74,6 +76,7 @@ class DocsToolsWidget(QWidget):
         self.status.setStyleSheet("color: #2563eb; padding: 4px;")
         root.addWidget(self.status)
         self.ocr_done.connect(self._on_ocr_done)
+        self.ocr_progress.connect(self._on_ocr_progress)
 
     # ---------- 공문서 검수 ----------
     def _build_review_card(self) -> QFrame:
@@ -236,14 +239,14 @@ class DocsToolsWidget(QWidget):
     # ---------- 폴더째 변환 + PII 가림 + hwp→hwpx ----------
     def _build_batch_card(self) -> QFrame:
         box, lay = _card("📂 폴더째 변환",
-                         "폴더 안 문서나 스캔 이미지를 한꺼번에 AI용 텍스트·PDF·개인정보 가림본으로 만들어 드려요.")
+                         "폴더 안 문서나 스캔 이미지·스캔 PDF를 한꺼번에 AI용 텍스트·PDF·개인정보 가림본으로 만들어 드려요.")
         self.batch_mode = QComboBox()
         self.batch_mode.addItem("AI용 텍스트로 변환 (.md)", "ai")
         self.batch_mode.addItem("개인정보 가림본 만들기 (.md)", "mask")
         self.batch_mode.addItem("hwp → hwpx로 변환", "hwpx")
         self.batch_mode.addItem("문서 → PDF로 변환", "pdf")
         self.batch_mode.addItem("이미지 → PDF 하나로 묶기", "imgpdf")
-        self.batch_mode.addItem("스캔 이미지 → 글자 텍스트 (OCR)", "ocr")
+        self.batch_mode.addItem("스캔 이미지·PDF → 글자 텍스트 (OCR)", "ocr")
         lay.addWidget(self.batch_mode)
         # OCR 모드에서만: 읽은 글자를 같은 카드에서 이어서 넘길 곳 (좁은 창에서도 세로로 쌓임)
         self.ocr_next_box = QWidget()
@@ -278,9 +281,13 @@ class DocsToolsWidget(QWidget):
             return
         mode = self.batch_mode.currentData()
         if mode in ("imgpdf", "ocr"):
-            images = _batch.collect_images(folder)
+            if mode == "ocr":
+                images = _batch.collect_ocr_sources(folder)
+            else:
+                images = _batch.collect_images(folder)
             if not images:
-                self.status.setText("그 폴더에서 읽을 이미지를 찾지 못했어요.")
+                self.status.setText("그 폴더에서 읽을 이미지나 스캔 PDF를 찾지 못했어요." if mode == "ocr"
+                                    else "그 폴더에서 읽을 이미지를 찾지 못했어요.")
                 return
             out_dir = Path(folder) / "_변환결과"
             out_dir.mkdir(parents=True, exist_ok=True)
@@ -325,11 +332,22 @@ class DocsToolsWidget(QWidget):
         self._ocr_busy = True
         self._set_batch_enabled(False)
         then = f" 이어서 {_ocr.FOLLOW_UPS[step]}도 만들어요." if step else ""
-        self.status.setText(f"스캔 이미지 {len(images)}장에서 글자를 읽는 중입니다.{then} 잠시만 기다려 주세요…")
+        pdfs = sum(1 for p in images if _batch.is_pdf_file(p))
+        what = "·".join(part for part in (
+            f"스캔 이미지 {len(images) - pdfs}장" if len(images) > pdfs else "",
+            f"스캔 PDF {pdfs}개" if pdfs else "") if part)
+        self._ocr_status_head = f"{what}에서 글자를 읽는 중입니다.{then} 잠시만 기다려 주세요…"
+        self.status.setText(self._ocr_status_head)
+
+        def progress(line: str):
+            try:
+                self.ocr_progress.emit(line)
+            except RuntimeError:
+                pass
 
         def work():
             try:
-                result = _ocr.ocr_images(images, out_dir)
+                result = _ocr.ocr_images(images, out_dir, progress=progress)
             except Exception as exc:  # noqa: BLE001
                 payload = (None, out_dir, str(exc), step, None, "")
             else:
@@ -353,6 +371,10 @@ class DocsToolsWidget(QWidget):
             self._set_batch_enabled(True)
             self.status.setText("글자 인식 작업을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.")
 
+    def _on_ocr_progress(self, line: str):
+        if self._ocr_busy:
+            self.status.setText(f"{self._ocr_status_head}\n{line}")
+
     def _on_ocr_done(self, payload):
         result, out_dir, error, step, follow, follow_error = payload
         self._ocr_busy = False
@@ -373,6 +395,8 @@ class DocsToolsWidget(QWidget):
         lines.append("인식 결과는 원본과 꼭 대조해 주세요.")
         for src, why in result.failed[:5]:
             lines.append(f"  실패: {src.name} — {why}")
+        for src, why in result.warnings[:5]:
+            lines.append(f"  일부만 읽음: {src.name} — {why}")
         for src, why in (follow.failed[:5] if follow is not None else []):
             lines.append(f"  이어서 실패: {src.name} — {why}")
         self.status.setText("\n".join(lines))

@@ -190,6 +190,7 @@ ASSETS = (
 )
 TOOL_DATA = (
     "syeonpet/docs/winocr.ps1",
+    "syeonpet/docs/winpdf.ps1",
 )
 # Only these public guides are bundled; other docs may contain private handoffs.
 GUIDES = (
