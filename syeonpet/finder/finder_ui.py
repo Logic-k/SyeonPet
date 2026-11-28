@@ -29,16 +29,23 @@ from PySide6.QtWidgets import (
 )
 
 from ..paths import atomic_write_bytes
+from ..ui import theme
 
 from .index_engine import FileIndex, build_index, get_cache_file_path, safe_open_or_reveal, search
 
-STYLE_CARD = """
-QFrame { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px; }
-QFrame:hover { border-color: #93c5fd; background-color: #f8fafc; }
-"""
-STYLE_BTN_BLUE = "QPushButton { background: #2563eb; color: #fff; font-weight: bold; border-radius: 4px; padding: 4px 10px; } QPushButton:hover { background: #1d4ed8; } QPushButton:disabled { background: #94a3b8; color: #e2e8f0; }"
-STYLE_BTN_SEC = "QPushButton { background: #f8fafc; color: #334155; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 10px; } QPushButton:hover { background: #e2e8f0; }"
-STYLE_BTN_WARM = "QPushButton { background: #fef3c7; color: #92400e; font-weight: bold; border: 1px solid #fde68a; border-radius: 4px; padding: 4px 10px; } QPushButton:hover { background: #fde68a; }"
+STYLE_CARD = (
+    f"QFrame#fileCard {{ background-color: {theme.css('field')}; border: 1px solid {theme.css('line')};"
+    f" border-radius: {theme.RADIUS['m'] - 4}px; }}"
+    f"QFrame#fileCard:hover {{ border-color: {theme.css('accent')}; }}"
+)
+
+
+def _icon_button(text: str, icon: str, variant: str | None = None) -> QPushButton:
+    button = QPushButton(text)
+    button.setIcon(theme.line_icon(icon))
+    if variant:
+        button.setProperty("variant", variant)
+    return button
 
 
 class FileCardWidget(QFrame):
@@ -47,6 +54,7 @@ class FileCardWidget(QFrame):
     def __init__(self, item: dict, send_callback, parent=None):
         super().__init__(parent)
         self.item, self.send_callback = item, send_callback
+        self.setObjectName("fileCard")
         self.setStyleSheet(STYLE_CARD)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 8, 10, 8)
@@ -57,10 +65,11 @@ class FileCardWidget(QFrame):
         ext = item.get("ext", "").lower()
         badge_txt, badge_col = self._badge_style(ext, item.get("is_dangerous", False))
         badge = QLabel(badge_txt)
-        badge.setStyleSheet(f"background: {badge_col}; color: #fff; font-weight: bold; font-size: 11px; border-radius: 4px; padding: 2px 6px;")
+        badge.setStyleSheet(theme.qss_notice("QLabel", badge_col)
+                            + "QLabel { font-weight: bold; font-size: 11px; padding: 2px 6px; }")
         top_row.addWidget(badge)
         name_lbl = QLabel(item.get("name", ""))
-        name_lbl.setStyleSheet("font-size: 14px; font-weight: bold; color: #1e293b;")
+        name_lbl.setStyleSheet("font-size: 14px; font-weight: bold;")
         name_lbl.setWordWrap(True)
         top_row.addWidget(name_lbl, stretch=1)
         mtime = item.get("mtime", 0)
@@ -89,7 +98,7 @@ class FileCardWidget(QFrame):
         # Snippet preview
         if item.get("snippet"):
             snip = QLabel(item["snippet"][:180] + ("..." if len(item["snippet"]) > 180 else ""))
-            snip.setStyleSheet("font-size: 12px; color: #334155; background: #f1f5f9; padding: 4px; border-radius: 4px;")
+            snip.setStyleSheet(theme.qss_notice("QLabel", "quiet") + "QLabel { font-size: 12px; padding: 4px; }")
             snip.setWordWrap(True)
             lay.addWidget(snip)
 
@@ -97,19 +106,17 @@ class FileCardWidget(QFrame):
         from syeonpet.chat.dialogs import _ActionRow
         btn_row = _ActionRow()
         is_danger = item.get("is_dangerous", False)
-        open_btn = QPushButton("⚠️ 실행 파일 차단" if is_danger else "📄 바로 열기")
+        open_btn = (_icon_button("실행 파일 차단", "alert") if is_danger
+                    else _icon_button("바로 열기", "document"))
         open_btn.setEnabled(not is_danger)
-        open_btn.setStyleSheet(STYLE_BTN_BLUE)
         open_btn.clicked.connect(lambda: safe_open_or_reveal(item["path"], "open"))
         btn_row.addWidget(open_btn)
 
-        rev_btn = QPushButton("📁 폴더 위치 열기")
-        rev_btn.setStyleSheet(STYLE_BTN_SEC)
+        rev_btn = _icon_button("폴더 위치 열기", "folder", "ghost")
         rev_btn.clicked.connect(lambda: safe_open_or_reveal(item["path"], "reveal"))
         btn_row.addWidget(rev_btn)
 
-        ast_btn = QPushButton("✨ 션에게 요약·초안 맡기기")
-        ast_btn.setStyleSheet(STYLE_BTN_WARM)
+        ast_btn = _icon_button("션에게 요약·초안 맡기기", "help")
         ast_btn.clicked.connect(lambda: self.send_callback(item))
         btn_row.addWidget(ast_btn)
         btn_row.addStretch()
@@ -117,18 +124,18 @@ class FileCardWidget(QFrame):
 
     def _badge_style(self, ext: str, is_danger: bool) -> tuple[str, str]:
         if is_danger:
-            return "실행파일 차단", "#ef4444"
+            return "실행파일 차단", "alert"
         if ext in (".hwpx", ".hwp"):
-            return "한글", "#2563eb"
+            return "한글", "quiet"
         if ext in (".docx", ".doc"):
-            return "워드", "#1d4ed8"
+            return "워드", "quiet"
         if ext in (".xlsx", ".xls", ".csv"):
-            return "엑셀", "#16a34a"
+            return "엑셀", "quiet"
         if ext in (".pptx", ".ppt"):
-            return "발표자료", "#ea580c"
+            return "발표자료", "quiet"
         if ext == ".pdf":
-            return "PDF", "#dc2626"
-        return "텍스트" if ext in (".txt", ".md") else "문서", "#475569"
+            return "PDF", "quiet"
+        return "텍스트" if ext in (".txt", ".md") else "문서", "quiet"
 
 
 class _IndexWorker(QThread):
@@ -163,6 +170,11 @@ class FileFinderWidget(QWidget):
         self._filter_min_mtime = None
         self.setWindowTitle("폴더 지옥 탈출 · 션이 파일 탐정")
         self.setFont(QFont("맑은 고딕", 10))
+        self.setObjectName("fileFinder")
+        self.setStyleSheet(theme.qss_window("QWidget#fileFinder")
+                           + f"QScrollArea#fileResults {{ background-color: {theme.css('hover')};"
+                           f" border: 1px solid {theme.css('line')}; border-radius: {theme.RADIUS['s']}px; }}"
+                           "QPushButton[variant=\"chip\"] { font-size: 11px; }")
         app = QApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self._detach_worker)
@@ -290,7 +302,8 @@ class FileFinderWidget(QWidget):
         title_box = QVBoxLayout()
         title_box.addWidget(QLabel("📂 션이 파일 탐정 · 폴더 지옥 탈출"))
         sub = QLabel("파일 이름이 기억나지 않아도 괜찮아요! '어제 카톡 엑셀', 'ㅇㅅㅇㄴ', 문서 안의 단어로 찾아보세요.")
-        sub.setStyleSheet("font-size: 12px; color: #64748b;")
+        sub.setProperty("role", "muted")
+        sub.setStyleSheet("font-size: 12px;")
         sub.setWordWrap(True)
         title_box.addWidget(sub)
         lay.addLayout(title_box)
@@ -299,13 +312,14 @@ class FileFinderWidget(QWidget):
         s_row = QHBoxLayout()
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText("검색어를 입력하세요 (예: 기초학력 계획서, 어제 카톡 엑셀, ㅇㅅㅇㄴ)")
-        self.search_input.setStyleSheet("font-size: 13px; padding: 7px 10px; border: 2px solid #cbd5e1; border-radius: 6px; background: #fff;")
+        self.search_input.setStyleSheet("font-size: 13px; padding: 7px 10px;")
         self.search_input.returnPressed.connect(self._on_search)
         self.search_input.textChanged.connect(lambda t: self.do_search("") if not t.strip() else None)
         s_row.addWidget(self.search_input, stretch=1)
 
-        btn_find = QPushButton("🔍 찾기")
-        btn_find.setStyleSheet("background: #2563eb; color: #fff; font-weight: bold; padding: 7px 14px; border-radius: 6px;")
+        btn_find = _icon_button("찾기", "search", "primary")
+        btn_find.setIcon(theme.line_icon("search", "on_accent"))
+        btn_find.setStyleSheet("padding: 7px 14px;")
         btn_find.clicked.connect(self._on_search)
         s_row.addWidget(btn_find)
         lay.addLayout(s_row)
@@ -322,7 +336,7 @@ class FileFinderWidget(QWidget):
             b.setCheckable(True)
             if i == 0:
                 b.setChecked(True)
-            b.setStyleSheet(self._chip_style())
+            b.setProperty("variant", "chip")
             b.clicked.connect(lambda _, s=sec: self._on_time_chip(s))
             self.time_grp.addButton(b, i)
             f_row.addWidget(b)
@@ -344,19 +358,17 @@ class FileFinderWidget(QWidget):
             b.setCheckable(True)
             if i == 0:
                 b.setChecked(True)
-            b.setStyleSheet(self._chip_style())
+            b.setProperty("variant", "chip")
             b.clicked.connect(lambda _, e=exts: self._on_type_chip(e))
             self.type_grp.addButton(b, i)
             f_row.addWidget(b)
 
         f_row.addWidget(self._chip_gap())
-        btn_add = QPushButton("📂+ 내 업무 폴더 추가")
-        btn_add.setStyleSheet("background: #f1f5f9; color: #334155; padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 6px;")
+        btn_add = _icon_button("+ 내 업무 폴더 추가", "folder", "ghost")
         btn_add.clicked.connect(self._on_add_folder)
         f_row.addWidget(btn_add)
 
-        btn_ref = QPushButton("🔄 새로고침")
-        btn_ref.setStyleSheet("background: #f1f5f9; color: #334155; padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 6px;")
+        btn_ref = _icon_button("새로고침", "refresh", "ghost")
         btn_ref.clicked.connect(self._on_refresh)
         f_row.addWidget(btn_ref)
         lay.addLayout(f_row)
@@ -364,10 +376,11 @@ class FileFinderWidget(QWidget):
         # Results area
         hdr_row = QHBoxLayout()
         self.section_title = QLabel("🕒 최근 수정·다운로드한 문서")
-        self.section_title.setStyleSheet("font-size: 13px; font-weight: bold; color: #334155;")
+        self.section_title.setStyleSheet("font-size: 13px; font-weight: bold;")
         hdr_row.addWidget(self.section_title)
         self.status_lbl = QLabel("📂 문서를 확인하고 있어요...")
-        self.status_lbl.setStyleSheet("font-size: 11px; color: #2563eb; background: #eff6ff; padding: 2px 6px; border-radius: 4px;")
+        self.status_lbl.setStyleSheet(theme.qss_notice("QLabel", "accent")
+                                      + "QLabel { font-size: 11px; padding: 2px 6px; }")
         self.status_lbl.hide()
         hdr_row.addWidget(self.status_lbl)
         hdr_row.addStretch()
@@ -375,8 +388,10 @@ class FileFinderWidget(QWidget):
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setStyleSheet("border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 6px;")
+        self.scroll.setObjectName("fileResults")
         self.card_box = QWidget()
+        self.card_box.setObjectName("fileCards")
+        self.card_box.setStyleSheet("QWidget#fileCards { background: transparent; }")
         self.card_lay = QVBoxLayout(self.card_box)
         self.card_lay.setContentsMargins(6, 6, 6, 6)
         self.card_lay.setSpacing(6)
@@ -386,7 +401,8 @@ class FileFinderWidget(QWidget):
 
         # Reassurance Footer
         foot = QLabel("🔒 안심하세요: 파일 찾기는 인터넷 없이 내 컴퓨터 안에서만 동작하며 외부로 전송되지 않습니다.")
-        foot.setStyleSheet("font-size: 11px; color: #64748b; padding: 2px;")
+        foot.setProperty("role", "muted")
+        foot.setStyleSheet("font-size: 11px; padding: 2px;")
         foot.setWordWrap(True)
         lay.addWidget(foot)
 
@@ -395,9 +411,6 @@ class FileFinderWidget(QWidget):
         gap = QWidget()
         gap.setFixedWidth(width)
         return gap
-
-    def _chip_style(self) -> str:
-        return "QPushButton { background: #f1f5f9; color: #475569; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 2px 8px; } QPushButton:checked { background: #2563eb; color: #fff; font-weight: bold; border-color: #2563eb; }"
 
     def _on_time_chip(self, sec: float | None) -> None:
         self._filter_min_mtime = (time.time() - sec) if sec else None
@@ -454,7 +467,8 @@ class FileFinderWidget(QWidget):
         self.section_title.setText(f"🕒 최근 수정·다운로드한 문서 ({len(results)}개)" if not q else f"🔍 검색 결과 ({len(results)}개 발견)")
         if not results:
             msg = QLabel("검색 결과가 없습니다. 다른 단어나 초성으로 찾아보세요.")
-            msg.setStyleSheet("color: #64748b; font-size: 13px; padding: 20px;")
+            msg.setProperty("role", "muted")
+            msg.setStyleSheet("font-size: 13px; padding: 20px;")
             msg.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.card_lay.insertWidget(0, msg)
             return

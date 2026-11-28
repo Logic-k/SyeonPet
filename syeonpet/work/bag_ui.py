@@ -24,7 +24,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from syeonpet.ui import theme
 from syeonpet.work.tasks_memo import BagTaskManager, TaskItem
+
+
+def _icon_button(text: str, icon: str, parent: QWidget) -> QPushButton:
+    button = QPushButton(text, parent)
+    button.setIcon(theme.line_icon(icon))
+    return button
 
 
 class BagWorkspaceWidget(QWidget):
@@ -60,6 +67,16 @@ class BagWorkspaceWidget(QWidget):
         self.refresh_tasks()
 
     def _init_ui(self) -> None:
+        self.setObjectName("bagWorkspace")
+        self.setStyleSheet(
+            theme.qss_window("QWidget#bagWorkspace")
+            + f"QFrame#bagTimer {{ background-color: {theme.css('field')}; border: 1px solid {theme.css('line')};"
+            f" border-radius: {theme.RADIUS['s']}px; }}"
+            + f"QFrame#bagTask {{ background-color: {theme.css('field')}; border: 1px solid {theme.css('line')};"
+            f" border-radius: {theme.RADIUS['s']}px; }}"
+            + f"QFrame#bagTask[done=\"true\"] {{ background-color: {theme.css('hover')};"
+            f" border: 1px dashed {theme.css('line_strong')}; }}"
+            + "QWidget#bagTaskList { background: transparent; }")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
@@ -74,6 +91,7 @@ class BagWorkspaceWidget(QWidget):
 
         # 1. Focus Timer Controls Bar
         timer_box = QFrame(self)
+        timer_box.setObjectName("bagTimer")
         timer_box.setFrameShape(QFrame.Shape.StyledPanel)
         from syeonpet.chat.dialogs import _ActionRow
         t_layout = _ActionRow()
@@ -82,30 +100,32 @@ class BagWorkspaceWidget(QWidget):
         timer_box.setLayout(t_layout)
 
         t_title = QLabel("⏱️ 집중 타이머:", timer_box)
-        t_title.setStyleSheet("font-weight: bold; color: #2C3E50;")
+        t_title.setStyleSheet("font-weight: bold;")
         t_layout.addWidget(t_title)
 
         self.lbl_countdown = QLabel("25:00", timer_box)
-        self.lbl_countdown.setStyleSheet("font-size: 14px; font-weight: bold; color: #E67E22;")
+        self.lbl_countdown.setProperty("role", "status")
+        self.lbl_countdown.setStyleSheet("font-size: 14px; font-weight: bold;")
         t_layout.addWidget(self.lbl_countdown)
 
-        btn_25 = QPushButton("🍅 25분 집중", timer_box)
+        btn_25 = _icon_button("25분 집중", "timer", timer_box)
         btn_25.clicked.connect(lambda: self.start_focus_timer(25, "집중"))
         t_layout.addWidget(btn_25)
 
-        btn_50 = QPushButton("⏱️ 50분", timer_box)
+        btn_50 = _icon_button("50분", "timer", timer_box)
         btn_50.clicked.connect(lambda: self.start_focus_timer(50, "집중"))
         t_layout.addWidget(btn_50)
 
-        btn_10 = QPushButton("⏱️ 10분", timer_box)
+        btn_10 = _icon_button("10분", "timer", timer_box)
         btn_10.clicked.connect(lambda: self.start_focus_timer(10, "집중"))
         t_layout.addWidget(btn_10)
 
-        btn_5 = QPushButton("☕ 5분 휴식", timer_box)
+        btn_5 = _icon_button("5분 휴식", "cup", timer_box)
         btn_5.clicked.connect(lambda: self.start_focus_timer(5, "휴식"))
         t_layout.addWidget(btn_5)
 
-        btn_stop = QPushButton("⏹️ 중지", timer_box)
+        btn_stop = _icon_button("중지", "stop", timer_box)
+        btn_stop.setProperty("variant", "ghost")
         btn_stop.clicked.connect(self.stop_focus_timer)
         t_layout.addWidget(btn_stop)
 
@@ -135,8 +155,9 @@ class BagWorkspaceWidget(QWidget):
         self.cmb_due.addItem(f"이번 주 금요일 ({this_friday.isoformat()})", this_friday.isoformat())
         input_row.addWidget(self.cmb_due, stretch=2)
 
-        btn_add = QPushButton("➕ 추가", self)
-        btn_add.setStyleSheet("font-weight: bold; padding: 4px 12px; background-color: #3498DB; color: white;")
+        btn_add = _icon_button("추가", "plus", self)
+        btn_add.setIcon(theme.line_icon("plus", "on_accent"))
+        btn_add.setProperty("variant", "primary")
         btn_add.clicked.connect(self._on_add_task_clicked)
         input_row.addWidget(btn_add, stretch=1)
 
@@ -146,9 +167,9 @@ class BagWorkspaceWidget(QWidget):
         self.scroll_area = QScrollArea(self)
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll_area.setStyleSheet("background-color: transparent;")
 
         self.task_list_container = QWidget()
+        self.task_list_container.setObjectName("bagTaskList")
         self.task_list_layout = QVBoxLayout(self.task_list_container)
         self.task_list_layout.setContentsMargins(0, 0, 0, 0)
         self.task_list_layout.setSpacing(6)
@@ -159,7 +180,7 @@ class BagWorkspaceWidget(QWidget):
 
         # 4. Quick Sticky Memo Area
         memo_header = QLabel("📝 가방 속 빠른 메모장 (내선번호, 공문번호, 임시 메모 등)", self)
-        memo_header.setStyleSheet("font-weight: bold; color: #34495E;")
+        memo_header.setStyleSheet("font-weight: bold;")
         layout.addWidget(memo_header)
 
         self.memo_edit = QPlainTextEdit(self)
@@ -188,7 +209,8 @@ class BagWorkspaceWidget(QWidget):
         tasks = self.manager.get_tasks()
         if not tasks:
             empty_lbl = QLabel("✨ 가방에 등록된 할 일이 없어요. 새로운 할 일을 추가해 보세요!", self)
-            empty_lbl.setStyleSheet("color: #7F8C8D; padding: 12px;")
+            empty_lbl.setProperty("role", "muted")
+            empty_lbl.setStyleSheet("padding: 12px;")
             self.task_list_layout.insertWidget(0, empty_lbl)
             return
 
@@ -199,11 +221,8 @@ class BagWorkspaceWidget(QWidget):
     def _create_task_row(self, task: TaskItem) -> QWidget:
         row = QFrame(self.task_list_container)
         row.setFrameShape(QFrame.Shape.StyledPanel)
-        row.setStyleSheet(
-            "QFrame { background-color: #FAFAFA; border: 1px solid #E0E0E0; border-radius: 6px; padding: 4px; }"
-            if not task.done else
-            "QFrame { background-color: #F0F3F4; border: 1px dashed #BDC3C7; border-radius: 6px; padding: 4px; }"
-        )
+        row.setObjectName("bagTask")
+        row.setProperty("done", bool(task.done))
         r_layout = QHBoxLayout(row)
         r_layout.setContentsMargins(6, 4, 6, 4)
         r_layout.setSpacing(8)
@@ -223,22 +242,26 @@ class BagWorkspaceWidget(QWidget):
         title_lbl = QLabel(task.title, row)
         title_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         if task.done:
-            title_lbl.setStyleSheet("color: #7F8C8D; text-decoration: line-through;")
+            title_lbl.setProperty("role", "muted")
+            title_lbl.setStyleSheet("text-decoration: line-through;")
         else:
-            title_lbl.setStyleSheet("color: #2C3E50; font-weight: 500;")
+            title_lbl.setStyleSheet("font-weight: 500;")
         r_layout.addWidget(title_lbl, stretch=1)
 
         # Due Date info
         if task.due_date:
             due_lbl = QLabel(task.due_date, row)
-            due_lbl.setStyleSheet("color: #7F8C8D; font-size: 11px;")
+            due_lbl.setProperty("role", "muted")
+            due_lbl.setStyleSheet("font-size: 11px;")
             r_layout.addWidget(due_lbl)
 
         # Delete button
-        btn_del = QPushButton("🗑️", row)
+        btn_del = _icon_button("", "trash", row)
         btn_del.setToolTip("할 일 삭제")
+        btn_del.setAccessibleName("할 일 삭제")
         btn_del.setFixedWidth(28)
-        btn_del.setStyleSheet("border: none; background: transparent;")
+        btn_del.setProperty("variant", "ghost")
+        btn_del.setStyleSheet("padding: 2px;")
         btn_del.clicked.connect(lambda _, tid=task.id: self._on_delete_task(tid))
         r_layout.addWidget(btn_del)
 

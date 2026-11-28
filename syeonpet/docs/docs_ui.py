@@ -20,6 +20,7 @@ from syeonpet.docs import form_fill as _form_fill
 from syeonpet.docs import ocr as _ocr
 from syeonpet.docs import official_form as _form
 from syeonpet.docs import official_rules as _rules
+from syeonpet.ui import theme
 
 _DOC_FILTER = "문서 (*.txt *.md *.hwp *.hwpx *.docx *.xlsx *.csv *.pptx *.pdf)"
 
@@ -27,18 +28,17 @@ _DOC_FILTER = "문서 (*.txt *.md *.hwp *.hwpx *.docx *.xlsx *.csv *.pptx *.pdf)
 def _card(title: str, desc: str) -> tuple[QFrame, QVBoxLayout]:
     box = QFrame()
     box.setObjectName("docsToolCard")
-    box.setStyleSheet(
-        "QFrame#docsToolCard { background: #ffffff; border: 1px solid #dbe4ee; "
-        "border-radius: 8px; }")
+    box.setProperty("role", "card")
     lay = QVBoxLayout(box)
     lay.setContentsMargins(10, 8, 10, 10)
     lay.setSpacing(6)
     t = QLabel(title)
-    t.setStyleSheet("font-weight: 600; color: #172b3a;")
+    t.setStyleSheet("font-weight: 600;")
     lay.addWidget(t)
     d = QLabel(desc)
     d.setWordWrap(True)
-    d.setStyleSheet("color: #5a6b7a; font-size: 12px;")
+    d.setProperty("role", "muted")
+    d.setStyleSheet("font-size: 12px;")
     lay.addWidget(d)
     return box, lay
 
@@ -55,13 +55,14 @@ class DocsToolsWidget(QWidget):
         self._ocr_busy = False
         self._ocr_status_head = ""
         self.setObjectName("docsToolsWidget")
+        self.setStyleSheet(theme.qss_window("QWidget#docsToolsWidget"))
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(8)
 
         head = QLabel("문서 작업은 전부 내 PC 안에서만 처리되며, 원본 파일은 바뀌지 않아요.")
         head.setWordWrap(True)
-        head.setStyleSheet("color: #172b3a; font-weight: 600; padding: 2px;")
+        head.setStyleSheet("font-weight: 600; padding: 2px;")
         root.addWidget(head)
 
         root.addWidget(self._build_review_card())
@@ -73,7 +74,8 @@ class DocsToolsWidget(QWidget):
 
         self.status = QLabel("도구를 골라 파일이나 폴더를 넣어 주세요.")
         self.status.setWordWrap(True)
-        self.status.setStyleSheet("color: #2563eb; padding: 4px;")
+        self.status.setProperty("role", "status")
+        self.status.setStyleSheet("padding: 4px;")
         root.addWidget(self.status)
         self.ocr_done.connect(self._on_ocr_done)
         self.ocr_progress.connect(self._on_ocr_progress)
@@ -178,7 +180,8 @@ class DocsToolsWidget(QWidget):
         self._cmp_paths = {"old": None, "new": None}
         self.cmp_label = QLabel("이전·새 문서를 차례로 골라 주세요.")
         self.cmp_label.setWordWrap(True)
-        self.cmp_label.setStyleSheet("color: #5a6b7a; font-size: 12px;")
+        self.cmp_label.setProperty("role", "muted")
+        self.cmp_label.setStyleSheet("font-size: 12px;")
         lay.addWidget(self.cmp_label)
         self._cmp_rows: list = []
         self.cmp_save_btn = QPushButton("대조표 저장 (CSV · HWPX)")
@@ -254,7 +257,8 @@ class DocsToolsWidget(QWidget):
         next_lay.setContentsMargins(0, 0, 0, 0)
         next_lay.setSpacing(2)
         next_label = QLabel("글자를 읽은 뒤 이어서 할 일")
-        next_label.setStyleSheet("color: #5a6b7a; font-size: 12px;")
+        next_label.setProperty("role", "muted")
+        next_label.setStyleSheet("font-size: 12px;")
         next_lay.addWidget(next_label)
         self.ocr_next = QComboBox()
         self.ocr_next.addItem("없음 (글자 텍스트만 만들기)", "")
@@ -417,7 +421,8 @@ class DocsToolsWidget(QWidget):
         lay.addLayout(row1)
         self.fill_label = QLabel("양식과 표를 차례로 골라 주세요.")
         self.fill_label.setWordWrap(True)
-        self.fill_label.setStyleSheet("color: #5a6b7a; font-size: 12px;")
+        self.fill_label.setProperty("role", "muted")
+        self.fill_label.setStyleSheet("font-size: 12px;")
         lay.addWidget(self.fill_label)
         row2 = _ActionRow()
         run_btn = QPushButton("③ 문서 만들기")

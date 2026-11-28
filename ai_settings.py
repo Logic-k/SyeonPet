@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
+from syeonpet.ui import theme
+
 
 # Keep a few pixels free for native frame rounding and display scaling.
 SCREEN_MARGIN = 16
@@ -38,16 +40,7 @@ class AISettingsDialog(QDialog):
         self.setWindowTitle("AI 설정")
         self.setAccessibleName("AI 설정")
         self.resize(490, 580)
-        self.setStyleSheet("""
-            QDialog, QWidget#aiSettingsBody { background: #f3f6fa; color: #172b3a; }
-            QScrollArea { background: #f3f6fa; border: none; }
-            QLabel, QCheckBox { color: #172b3a; }
-            QLineEdit, QComboBox { background: white; color: #172b3a;
-                border: 1px solid #9aaebc; border-radius: 4px; padding: 4px; }
-            QPushButton { background: white; color: #172b3a;
-                border: 1px solid #8fa5b4; border-radius: 4px; padding: 5px; }
-            QPushButton:disabled { color: #526a79; background: #e9eef2; }
-        """)
+        self.setStyleSheet(theme.qss_window("QDialog, QWidget#aiSettingsBody"))
         self._profiles = list(load_profiles())
         self._cancel = threading.Event()
         self._busy = False
@@ -131,6 +124,7 @@ class AISettingsDialog(QDialog):
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
                                         QDialogButtonBox.StandardButton.Cancel)
         self.buttons.button(QDialogButtonBox.StandardButton.Save).setText("저장")
+        self.buttons.button(QDialogButtonBox.StandardButton.Save).setProperty("variant", "primary")
         self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("취소")
         self.buttons.accepted.connect(self._save)
         self.buttons.rejected.connect(self.reject)

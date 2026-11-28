@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (QBoxLayout, QComboBox, QDialog, QFrame, QHBoxLayo
                                QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
                                QVBoxLayout, QWidget)
 
+from syeonpet.ui import theme
+
 
 def _catalog_path(filename: str) -> Path:
     root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -81,43 +83,16 @@ class TemplatePicker(QDialog):
         self.setObjectName("templatePicker")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.resize(540, 560)
-        self.setStyleSheet("""
-            QDialog#templatePicker { background: #f3f6fa; color: #172b3a; }
-            QScrollArea#templateScroll, QWidget#templateContent { background: #f3f6fa; border: none; }
-            QDialog#templatePicker QLabel { color: #172b3a; }
-            QLabel#templateTitle { font-size: 12pt; font-weight: 600; }
-            QLabel#templateSection { font-weight: 600; }
-            QLabel#templatePrivacy { color: #513f20; }
-            QLineEdit, QComboBox, QListWidget, QPlainTextEdit {
-                background: #ffffff; color: #172b3a;
-                border: 1px solid #9aaebc; border-radius: 4px; padding: 5px;
-                selection-background-color: #195b83; selection-color: #ffffff;
-            }
-            QLineEdit:focus, QComboBox:focus, QListWidget:focus, QPlainTextEdit:focus {
-                border: 2px solid #195b83;
-            }
-            QListWidget::item { padding: 4px; }
-            QListWidget::item:selected { background: #195b83; color: #ffffff; }
-            QScrollBar:vertical { background: #dce5eb; width: 10px; margin: 0; }
-            QScrollBar::handle:vertical { background: #667e8d; min-height: 24px;
-                border-radius: 5px; }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-            QScrollBar:horizontal { background: #dce5eb; height: 10px; margin: 0; }
-            QScrollBar::handle:horizontal { background: #667e8d; min-width: 24px;
-                border-radius: 5px; }
-            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-            QPushButton { background: #ffffff; color: #172b3a;
-                border: 1px solid #9aaebc; border-radius: 4px;
-                padding: 6px 10px; }
-            QPushButton:hover { background: #e4edf3; }
-            QPushButton:focus { border: 2px solid #195b83; }
-            QPushButton:checked { background: #d9eaf4; border-color: #195b83; }
-            QPushButton#templateSelect { background: #195b83; color: #ffffff;
-                border-color: #195b83; font-weight: 600; }
-            QPushButton#templateSelect:hover { background: #124969; }
-            QPushButton#templateSelect:disabled { background: #e1e7eb;
-                color: #536773; border-color: #aab9c2; }
-        """)
+        self.setStyleSheet(
+            theme.qss_window("QDialog#templatePicker, QWidget#templateContent")
+            + "QLabel#templateTitle { font-size: 12pt; font-weight: 600; }"
+            + "QLabel#templateSection { font-weight: 600; }"
+            + f"QLabel#templatePrivacy {{ color: {theme.css('alert_ink')}; }}"
+            + "QPushButton, QPushButton[variant=\"primary\"] { padding: 6px 10px; min-height: 0px; }"
+            + f"QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 0; }}"
+            f"QScrollBar::handle:horizontal {{ background: {theme.css('ink', 0.22)}; min-width: 24px;"
+            f" border-radius: 3px; margin: 2px 1px; }}"
+            "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }")
 
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(12, 12, 12, 12)
@@ -192,6 +167,7 @@ class TemplatePicker(QDialog):
         self.cancel_button = QPushButton("취소")
         self.select_button = QPushButton("입력란에 넣기")
         self.select_button.setObjectName("templateSelect")
+        self.select_button.setProperty("variant", "primary")
         self.select_button.setEnabled(False)
         buttons.addWidget(self.cancel_button)
         buttons.addWidget(self.select_button)

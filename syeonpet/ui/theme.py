@@ -139,7 +139,7 @@ def qss_menu() -> str:
 
 
 def apply_app_theme(app) -> None:
-    """Add the app-wide menu and tooltip rules to *app*'s style sheet.
+    """Add the app-wide menu, tooltip and message box rules to *app*'s style sheet.
 
     Menus and tooltips are separate top-level windows, so only the
     application style sheet reaches every one of them. Safe to call twice.
@@ -148,7 +148,7 @@ def apply_app_theme(app) -> None:
     current = app.styleSheet() or ""
     if marker in current:
         return
-    app.setStyleSheet(current + marker + qss_menu() + qss_tooltip())
+    app.setStyleSheet(current + marker + qss_menu() + qss_tooltip() + qss_message_box())
 
 
 # --- Line icons ---------------------------------------------------------------
@@ -332,3 +332,329 @@ def line_icon(name: str, color: QColor | str | None = None) -> QIcon:
     if isinstance(color, str):
         color = qcolor(color)
     return QIcon(_LineIconEngine(name, color or qcolor("ink"), qcolor("muted", 0.6)))
+
+
+# --- Help hub and guided flow pieces --------------------------------------------
+# Added for the help window (prompt conversation, direct work, guided flow).
+# These rules carry no font size, so the window's 보통/크게/아주 크게 setting
+# keeps working; qss_button() above pins 12px and suits fixed-size surfaces.
+
+#: Input fields sit a shade lighter than the paper window behind them.
+PALETTE = MappingProxyType({**PALETTE, "field": (255, 255, 255, 1.0)})
+
+
+def css_solid(name: str, on: str = "paper") -> str:
+    """``#rrggbb`` of token *name* blended over token *on*, for rich text that
+    has no alpha (QTextBrowser HTML)."""
+    r, g, b, a = PALETTE[name]
+    br, bg, bb, _ = PALETTE[on]
+    mix = [round(c * a + base * (1 - a)) for c, base in ((r, br), (g, bg), (b, bb))]
+    return "#{:02x}{:02x}{:02x}".format(*mix)
+
+
+def _scoped(scopes, element: str, state: str = "") -> str:
+    return ", ".join(f"{s} {element}{state}".strip() for s in (scopes or ("",)))
+
+
+def qss_actions(*scopes: str) -> str:
+    """Three-tier buttons inside *scopes* (e.g. ``"QWidget#flowDialog"``).
+
+    Default is the secondary (outlined) button; ``setProperty("variant", ...)``
+    picks ``"primary"`` (one leaf-green action per window or page),
+    ``"ghost"`` (text button) or ``"chip"`` (small pill). QToolButtons are
+    text buttons. Checked buttons take the accent wash.
+    """
+    def rule(element, state, body):
+        return f"{_scoped(scopes, element, state)} {{ {body} }}"
+    pb, tb = "QPushButton", "QToolButton"
+    return "".join((
+        rule(pb, "", f"color: {css('ink')}; background-color: {css('field')};"
+             f" border: 1px solid {css('line_strong')}; border-radius: {RADIUS['s']}px;"
+             f" padding: 4px 10px; min-height: 22px;"),
+        rule(pb, ":hover", f"background-color: {css('hover')};"),
+        rule(pb, ":pressed", f"background-color: {css('pressed')};"),
+        rule(pb, ":focus", f"border-color: {css('accent')};"),
+        rule(pb, ":checked", f"background-color: {css('accent_soft')}; color: {css('accent_ink')};"
+             f" border-color: {css('accent')};"),
+        rule(pb, ":disabled", f"color: {css('muted')}; background-color: {css('paper')};"
+             f" border-color: {css('line')};"),
+        rule(pb, "[variant=\"primary\"]", f"color: {css('on_accent')}; background-color: {css('accent')};"
+             f" border-color: {css('accent')}; font-weight: bold; padding: 4px 14px;"),
+        rule(pb, "[variant=\"primary\"]:hover", f"background-color: {css('accent_ink')};"
+             f" border-color: {css('accent_ink')};"),
+        rule(pb, "[variant=\"primary\"]:focus", f"border-color: {css('ink')};"),
+        rule(pb, "[variant=\"primary\"]:disabled", f"color: {css('on_accent')};"
+             f" background-color: {css('accent', 0.45)}; border-color: transparent;"),
+        rule(pb, "[variant=\"ghost\"]", f"color: {css('muted')}; background-color: transparent;"
+             f" border-color: transparent;"),
+        rule(pb, "[variant=\"ghost\"]:hover", f"color: {css('ink')}; background-color: {css('hover')};"),
+        rule(pb, "[variant=\"ghost\"]:focus", f"color: {css('ink')}; border-color: {css('accent')};"),
+        rule(pb, "[variant=\"chip\"]", f"color: {css('ink')}; background-color: {css('field')};"
+             f" border: 1px solid {css('line_strong')}; border-radius: 11px;"
+             f" padding: 2px 10px; min-height: 18px;"),
+        rule(pb, "[variant=\"chip\"]:hover", f"background-color: {css('hover')};"),
+        rule(pb, "[variant=\"chip\"]:checked", f"background-color: {css('accent_soft')};"
+             f" color: {css('accent_ink')}; border-color: {css('accent')};"),
+        rule(tb, "", f"color: {css('muted')}; background-color: transparent;"
+             f" border: 1px solid transparent; border-radius: {RADIUS['s']}px; padding: 3px 6px;"),
+        rule(tb, ":hover", f"color: {css('ink')}; background-color: {css('hover')};"),
+        rule(tb, ":focus", f"border-color: {css('accent')};"),
+        rule(tb, ":checked", f"color: {css('accent_ink')}; background-color: {css('accent_soft')};"),
+    ))
+
+
+def qss_fields(*scopes: str) -> str:
+    """Text boxes and combo boxes inside *scopes*: white field, hairline, green focus."""
+    elements = ("QTextEdit", "QPlainTextEdit", "QLineEdit", "QTextBrowser", "QComboBox")
+
+    def sel(state=""):
+        return ", ".join(_scoped(scopes, e, state) for e in elements)
+    return (
+        f"{sel()} {{ background-color: {css('field')}; color: {css('ink')};"
+        f" border: 1px solid {css('line_strong')}; border-radius: {RADIUS['s']}px; padding: 4px;"
+        f" selection-background-color: {css('accent')}; selection-color: {css('on_accent')}; }}"
+        f"{sel(':focus')} {{ border-color: {css('accent')}; }}"
+        f"{sel(':disabled')} {{ background-color: {css('paper')}; color: {css('muted')}; }}"
+        f"{_scoped(scopes, 'QComboBox QAbstractItemView')} {{ background-color: {css('field')};"
+        f" color: {css('ink')}; selection-background-color: {css('accent_soft')};"
+        f" selection-color: {css('ink')}; }}"
+    )
+
+
+def qss_scrollbar(*scopes: str) -> str:
+    """Thin vertical scrollbar: no track colour, soft ink handle."""
+    def sel(part):
+        return _scoped(scopes, "QScrollBar" + part)
+    return (
+        f"{sel(':vertical')} {{ background: transparent; width: 10px; margin: 0; }}"
+        f"{sel('::handle:vertical')} {{ background: {css('ink', 0.22)};"
+        f" min-height: 24px; border-radius: 3px; margin: 1px 2px; }}"
+        f"{sel('::handle:vertical:hover')} {{ background: {css('ink', 0.35)}; }}"
+        f"{sel('::add-line:vertical')}, {sel('::sub-line:vertical')} {{ height: 0; }}"
+        f"{sel('::add-page:vertical')}, {sel('::sub-page:vertical')} {{ background: transparent; }}"
+    )
+
+
+def qss_notice(selector: str, tone: str = "alert") -> str:
+    """Boxed notice label. *tone*: ``alert`` (cheek pink, warnings),
+    ``accent`` (leaf green, done) or ``quiet`` (hairline, plain info)."""
+    bg, fg, border = {
+        "alert": ("alert_soft", "alert_ink", "alert"),
+        "accent": ("accent_soft", "accent_ink", "accent_soft"),
+        "quiet": ("hover", "ink", "line"),
+    }[tone]
+    return (
+        f"{selector} {{ background-color: {css(bg)}; color: {css(fg)};"
+        f" border: 1px solid {css(border)}; border-radius: {RADIUS['s']}px; padding: 5px 8px; }}"
+    )
+
+
+def qss_slider(*scopes: str) -> str:
+    """Horizontal slider: hairline groove, green filled part, paper knob."""
+    def sel(part):
+        return _scoped(scopes, "QSlider" + part)
+    return (
+        f"{sel('::groove:horizontal')} {{ height: 4px; background: {css('line_strong')};"
+        f" border-radius: 2px; }}"
+        f"{sel('::sub-page:horizontal')} {{ background: {css('accent')}; border-radius: 2px; }}"
+        f"{sel('::handle:horizontal')} {{ width: 12px; margin: -5px 0; border-radius: 6px;"
+        f" background: {css('field')}; border: 1px solid {css('accent')}; }}"
+        f"{sel('::handle:horizontal:hover')} {{ background: {css('accent_soft')}; }}"
+    )
+
+
+def _document(p: QPainter) -> None:
+    path = QPainterPath(QPointF(6, 3.5))
+    path.lineTo(13.5, 3.5)
+    path.lineTo(18.5, 8.5)
+    path.lineTo(18.5, 20.5)
+    path.lineTo(6, 20.5)
+    path.closeSubpath()
+    p.drawPath(path)
+    p.drawPolyline([QPointF(13.5, 3.5), QPointF(13.5, 8.5), QPointF(18.5, 8.5)])
+    p.drawLine(QPointF(9, 13), QPointF(15.5, 13))
+    p.drawLine(QPointF(9, 16.5), QPointF(13.5, 16.5))
+
+
+def _pin(p: QPainter) -> None:
+    path = QPainterPath(QPointF(9, 3.5))
+    path.lineTo(15, 3.5)
+    path.lineTo(14.2, 9.5)
+    path.lineTo(17.5, 13.5)
+    path.lineTo(6.5, 13.5)
+    path.lineTo(9.8, 9.5)
+    path.closeSubpath()
+    p.drawPath(path)
+    p.drawLine(QPointF(12, 13.5), QPointF(12, 20.5))
+
+
+_ICONS["document"] = _document   # 문서 도구
+_ICONS["pin"] = _pin             # 항상 위
+ICON_NAMES = tuple(_ICONS)
+
+
+# --- Tool windows ---------------------------------------------------------------
+# Added for the wardrobe, file finder, bag, document tools, AI settings,
+# template picker and update notices. Builds on qss_actions/qss_fields above.
+
+def _folder(p: QPainter) -> None:
+    path = QPainterPath(QPointF(3.5, 7))
+    path.lineTo(3.5, 18.5)
+    path.lineTo(20.5, 18.5)
+    path.lineTo(20.5, 8.5)
+    path.lineTo(11.5, 8.5)
+    path.lineTo(9.5, 5.5)
+    path.lineTo(3.5, 5.5)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
+def _refresh(p: QPainter) -> None:
+    p.drawArc(QRectF(5, 5, 14, 14), 30 * 16, 300 * 16)
+    p.drawPolyline([QPointF(19.5, 4.5), QPointF(19.1, 8.6), QPointF(15, 8.2)])
+
+
+def _plus(p: QPainter) -> None:
+    p.drawLine(QPointF(12, 5), QPointF(12, 19))
+    p.drawLine(QPointF(5, 12), QPointF(19, 12))
+
+
+def _trash(p: QPainter) -> None:
+    p.drawLine(QPointF(4.5, 6.5), QPointF(19.5, 6.5))
+    p.drawPolyline([QPointF(9.5, 6.5), QPointF(9.5, 4), QPointF(14.5, 4), QPointF(14.5, 6.5)])
+    path = QPainterPath(QPointF(6.5, 6.5))
+    path.lineTo(7.5, 20)
+    path.lineTo(16.5, 20)
+    path.lineTo(17.5, 6.5)
+    p.drawPath(path)
+    p.drawLine(QPointF(10.5, 10), QPointF(10.5, 16.5))
+    p.drawLine(QPointF(13.5, 10), QPointF(13.5, 16.5))
+
+
+def _stop(p: QPainter) -> None:
+    p.drawRoundedRect(QRectF(6, 6, 12, 12), 2, 2)
+
+
+def _alert(p: QPainter) -> None:
+    path = QPainterPath(QPointF(12, 3.5))
+    path.lineTo(21, 19.5)
+    path.lineTo(3, 19.5)
+    path.closeSubpath()
+    p.drawPath(path)
+    p.drawLine(QPointF(12, 9.5), QPointF(12, 13.5))
+    p.drawLine(QPointF(12, 16.5), QPointF(12, 16.6))
+
+
+def _check(p: QPainter) -> None:
+    p.drawPolyline([QPointF(5, 12.5), QPointF(10, 17.5), QPointF(19, 7)])
+
+
+_ICONS["folder"] = _folder     # 폴더 위치 / 폴더 추가
+_ICONS["refresh"] = _refresh   # 새로고침
+_ICONS["plus"] = _plus         # 추가
+_ICONS["trash"] = _trash       # 삭제
+_ICONS["stop"] = _stop         # 중지
+_ICONS["alert"] = _alert       # 차단·경고
+_ICONS["check"] = _check       # 체크 상자 표시
+ICON_NAMES = tuple(_ICONS)
+
+_CHECK_IMAGE: str | None = None
+
+
+def _check_image() -> str:
+    """Path of a white check mark PNG (plus @2x) for checked QCheckBox indicators.
+
+    Style sheets only take images from files, so the line icon is written once
+    into the temp folder.
+    """
+    global _CHECK_IMAGE
+    if _CHECK_IMAGE is None:
+        import tempfile
+        from pathlib import Path
+        from PySide6.QtGui import QImage
+        folder = Path(tempfile.gettempdir()) / "syeonpet-theme"
+        folder.mkdir(parents=True, exist_ok=True)
+        for side, suffix in ((14, ""), (28, "@2x")):
+            image = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(image)
+            paint_line_icon(painter, QRectF(0, 0, side, side), "check", qcolor("on_accent"))
+            painter.end()
+            image.save(str(folder / f"check{suffix}.png"))
+        _CHECK_IMAGE = (folder / "check.png").as_posix()
+    return _CHECK_IMAGE
+
+
+def qss_controls(*scopes: str) -> str:
+    """Check boxes, radio buttons, sliders, lists, cards and label roles.
+
+    Labels take ``setProperty("role", ...)``: ``"title"`` (bold ink),
+    ``"muted"`` (secondary text), ``"status"`` (leaf-green note) or
+    ``"alert"`` (cheek-pink text). A QFrame with ``role="card"`` is a
+    hairline card on a white field.
+    """
+    def rule(element, body):
+        return f"{_scoped(scopes, element)} {{ {body} }}"
+    box = "QCheckBox::indicator"
+    dot = "QRadioButton::indicator"
+    return "".join((
+        rule("QCheckBox, QRadioButton", f"color: {css('ink')}; spacing: 6px; background: transparent;"),
+        rule(f"{box}, {dot}", f"width: 14px; height: 14px; background-color: {css('field')};"
+             f" border: 1px solid {css('muted')};"),
+        rule(box, "border-radius: 4px;"),
+        rule(dot, "border-radius: 8px;"),
+        rule(f"{box}:hover, {dot}:hover", f"border-color: {css('accent')};"),
+        rule(f"{box}:checked", f"background-color: {css('accent')}; border-color: {css('accent')};"
+             f" image: url({_check_image()});"),
+        rule(f"{dot}:checked", f"border-color: {css('accent')}; background-color: qradialgradient("
+             f"cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 {css('accent')},"
+             f" stop:0.5 {css('accent')}, stop:0.62 {css('field')}, stop:1 {css('field')});"),
+        rule(f"{box}:disabled, {dot}:disabled", f"border-color: {css('line_strong')};"),
+        rule("QSlider::groove:horizontal", f"height: 4px; background: {css('line_strong')};"
+             f" border-radius: 2px;"),
+        rule("QSlider::sub-page:horizontal", f"background: {css('accent')}; border-radius: 2px;"),
+        rule("QSlider::handle:horizontal", f"width: 16px; height: 16px; margin: -6px 0;"
+             f" background: {css('field')}; border: 1px solid {css('accent')}; border-radius: 8px;"),
+        rule("QSlider::handle:horizontal:hover", f"background: {css('accent_soft')};"),
+        rule("QSlider:focus", "outline: none;"),
+        rule("QSlider::handle:horizontal:focus", f"border: 2px solid {css('accent')};"),
+        rule("QListWidget", f"background-color: {css('field')}; color: {css('ink')};"
+             f" border: 1px solid {css('line_strong')}; border-radius: {RADIUS['s']}px; padding: 4px;"),
+        rule("QListWidget:focus", f"border-color: {css('accent')};"),
+        rule("QListWidget::item", "padding: 4px;"),
+        rule("QListWidget::item:selected", f"background-color: {css('accent_soft')}; color: {css('ink')};"),
+        rule("QFrame[role=\"card\"]", f"background-color: {css('field')}; border: 1px solid {css('line')};"
+             f" border-radius: {RADIUS['m'] - 4}px;"),
+        rule("QLabel", "background: transparent;"),
+        rule("QLabel[role=\"title\"]", f"color: {css('ink')}; font-weight: bold;"),
+        rule("QLabel[role=\"muted\"]", f"color: {css('muted')};"),
+        rule("QLabel[role=\"status\"]", f"color: {css('accent_ink')};"),
+        rule("QLabel[role=\"alert\"]", f"color: {css('alert_ink')};"),
+    ))
+
+
+def qss_window(selector: str, font: str | None = None) -> str:
+    """Whole style sheet for one tool window or hub section.
+
+    *selector* names the root (``"QWidget#finder"``) so the paper ground
+    stays on it; *font* keeps the window's existing size (``"10pt"``).
+    """
+    size = f" font-size: {font};" if font else ""
+    return (
+        f"QWidget {{ font-family: {FONT_QSS};{size} }}"
+        f"{selector} {{ background-color: {css('paper')}; color: {css('ink')}; }}"
+        f"QLabel {{ color: {css('ink')}; }}"
+        f"QScrollArea {{ background: transparent; border: none; }}"
+        + qss_fields() + qss_actions() + qss_scrollbar() + qss_controls()
+    )
+
+
+def qss_message_box() -> str:
+    """App-wide QMessageBox rules (update notices and other prompts)."""
+    return (
+        f"QMessageBox {{ background-color: {css('paper')}; }}"
+        f"QMessageBox QLabel {{ color: {css('ink')}; font-family: {FONT_QSS}; }}"
+        + qss_actions("QMessageBox")
+        + f"QMessageBox QPushButton {{ min-width: 64px; }}"
+        f"QMessageBox QPushButton:default {{ border-color: {css('accent')}; color: {css('accent_ink')}; }}"
+    )

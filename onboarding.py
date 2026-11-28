@@ -8,6 +8,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from behavior import BehaviorController
 from bubble import SpeechBubble
 from pet import PetWidget
+from syeonpet.ui import theme
 
 
 class OnboardingTour(QObject):
@@ -130,7 +131,7 @@ class OnboardingTour(QObject):
     def _step_text(self, i: int) -> str:
         s = self.steps[i]
         body = f"<b>{s['title']}</b><br>{s.get('text', '')}" if s.get("title") else s.get("text", "")
-        return body + f"<br><span style='color:#6b6257'>{i + 1} / {len(self.steps)}</span>"
+        return body + f"<br><span style='color:{theme.css('muted')}'>{i + 1} / {len(self.steps)}</span>"
 
     def _anchor_x(self, step: dict) -> int:
         bounds = self.pet.current_screen_bounds()

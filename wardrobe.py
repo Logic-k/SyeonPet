@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, 
                                QHBoxLayout, QLabel, QPushButton, QRadioButton, QScrollArea,
                                QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
+from syeonpet.ui import theme
 from wardrobe_presets import PRESETS, decorate_preset, find_green_leaf_bounds
 
 
@@ -146,26 +147,10 @@ class WardrobeWindow(QWidget):
         self.setWindowTitle("션이 옷장")
         self.resize(410, 450)
         self.setMinimumSize(350, 300)
-        self.setStyleSheet("""
-            QWidget { background: #fffdfa; color: #282532; font-family: 'Malgun Gothic'; font-size: 10pt; }
-            QLabel#title { font-size: 17pt; font-weight: bold; }
-            QLabel#hint { color: #514c5a; }
-            QComboBox { background: #ffffff; color: #282532; border: 1px solid #777183; border-radius: 4px; padding: 4px 8px; min-height: 22px; }
-            QComboBox:focus { border: 2px solid #434a71; padding: 3px 7px; }
-            QRadioButton { padding: 4px; }
-            QRadioButton::indicator { width: 15px; height: 15px; border: 2px solid #626075; border-radius: 9px; background: #fffdfa; }
-            QRadioButton::indicator:checked { border: 2px solid #434a71; background: #434a71; }
-            QCheckBox { spacing: 6px; }
-            QCheckBox::indicator { width: 16px; height: 16px; border: 2px solid #626075; border-radius: 3px; background: #fffdfa; }
-            QCheckBox::indicator:checked { border: 2px solid #434a71; background: #434a71; }
-            QPushButton { background: #434a71; color: white; border: 0; border-radius: 5px; padding: 6px 10px; }
-            QPushButton:hover { background: #303958; }
-            QPushButton:disabled { background: #777183; color: #ffffff; }
-            QPushButton:focus, QRadioButton:focus, QCheckBox:focus { outline: 2px solid #8a6acf; }
-            QSlider::groove:horizontal { height: 5px; background: #777183; border-radius: 2px; }
-            QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; background: #434a71; border-radius: 8px; }
-            QSlider:focus::handle:horizontal { background: #8a6acf; }
-        """)
+        self.setObjectName("wardrobe")
+        self.setStyleSheet(theme.qss_window("QWidget#wardrobe, QWidget#wardrobeBody", "10pt")
+                           + "QLabel#title { font-size: 17pt; font-weight: bold; }"
+                           + f"QLabel#hint {{ color: {theme.css('muted')}; }}")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
         self.scroll = QScrollArea(self)
@@ -177,6 +162,7 @@ class WardrobeWindow(QWidget):
         # even when a long pack path or status message is shown.
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body = QWidget()
+        body.setObjectName("wardrobeBody")
         self.scroll.setWidget(body)
         outer.addWidget(self.scroll)
         layout = QVBoxLayout(body)
@@ -300,6 +286,7 @@ class WardrobeWindow(QWidget):
         footer = QHBoxLayout()
         footer.addStretch()
         self.close_button = QPushButton("닫기")
+        self.close_button.setProperty("variant", "primary")
         self.close_button.setAccessibleName("션 옷장 닫기")
         self.close_button.clicked.connect(self.close)
         footer.addWidget(self.close_button)
