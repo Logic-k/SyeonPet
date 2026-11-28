@@ -54,6 +54,7 @@ from syeonpet.ui.pet_menu import (
     build_settings_menu,
     build_timer_menu,
 )
+from syeonpet.ui.theme import apply_app_theme, line_icon
 from update_checker import UpdateChecker
 import updater_switch
 from updater_ui import RestartDrafts, UpdatePreparer, prepare_quit
@@ -295,6 +296,7 @@ def main() -> int:
     # Qt would switch the default text to white, making labels and buttons
     # vanish, so the app keeps the light scheme regardless of the system.
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)
+    apply_app_theme(app)
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("션 데스크탑 펫")
     motion_preference = MotionPreference(app)
@@ -431,7 +433,7 @@ def main() -> int:
     # Clean Top-Level Context Menu (<= 9 actions/submenus added directly to menu)
     menu.addAction(motion_status)
     # Shown only while motion is reduced: one click lets Syeon move again.
-    act_resume_motion = menu.addAction("🏃 션 움직임 켜기")
+    act_resume_motion = menu.addAction(line_icon("play"), "션 움직임 켜기")
     act_resume_motion.setVisible(False)
 
     def resume_motion():
@@ -451,17 +453,17 @@ def main() -> int:
             bubble.show_temporary("다시 움직일게요!", 3000)
 
     act_resume_motion.triggered.connect(resume_motion)
-    act_work = menu.addAction("✨ 션 비서 열기 (초안 · 요약)")
+    act_work = menu.addAction(line_icon("help"), "션 비서 열기 (초안 · 요약)")
     act_work.triggered.connect(lambda: chat_panel.show_section_near_pet("work"))
-    act_finder = menu.addAction("🔍 내 파일 찾기 (폴더 탐정)")
+    act_finder = menu.addAction(line_icon("search"), "내 파일 찾기 (폴더 탐정)")
     act_finder.triggered.connect(lambda: chat_panel.show_section_near_pet("finder"))
-    act_bag = menu.addAction("🎒 가방 속 할 일 · 메모")
+    act_bag = menu.addAction(line_icon("note"), "가방 속 할 일 · 메모")
     act_bag.triggered.connect(lambda: chat_panel.show_section_near_pet("bag"))
-    timer_menu = menu.addMenu("⏱️ 집중 · 휴식 타이머")
+    timer_menu = menu.addMenu(line_icon("timer"), "집중 · 휴식 타이머")
     build_timer_menu(timer_menu, focus_timer)
-    act_wardrobe = menu.addAction("👗 션이 옷장")
+    act_wardrobe = menu.addAction(line_icon("hanger"), "션이 옷장")
     act_wardrobe.triggered.connect(wardrobe_window.show_near_pet)
-    motion_menu = menu.addMenu("🎵 재롱 · 휴식")
+    motion_menu = menu.addMenu(line_icon("music"), "재롱 · 휴식")
     motion_actions = build_motion_menu(motion_menu, behavior, tour)
 
     def toggle_speech(checked):
@@ -487,7 +489,7 @@ def main() -> int:
         save_preference("follow_windows_motion", enabled)
         apply_motion_preference()
 
-    settings_menu = menu.addMenu("⚙️ 화면 · 설정 · 바로가기")
+    settings_menu = menu.addMenu(line_icon("settings"), "화면 · 설정 · 바로가기")
     settings_actions = build_settings_menu(
         settings_menu, pet, behavior, tour, chat_panel, update_checker,
         preferences, save_preference, ambient_state, toggle_speech,
@@ -553,8 +555,8 @@ def main() -> int:
         motion_notice.setText("Windows 동작 줄이기 적용 중" if from_windows else "고요 모드 · 프롬프트 작업은 계속할 수 있어요")
         motion_status.setText(motion_notice.text())
         motion_status.setVisible(enabled)
-        act_resume_motion.setText("🏃 션 움직임 켜기 (Windows 동작 줄이기 무시)" if from_windows
-                                  else "🏃 션 움직임 켜기 (고요 모드 끄기)")
+        act_resume_motion.setText("션 움직임 켜기 (Windows 동작 줄이기 무시)" if from_windows
+                                  else "션 움직임 켜기 (고요 모드 끄기)")
         act_resume_motion.setVisible(enabled)
         for act in motion_actions.values():
             act.setEnabled(not enabled)

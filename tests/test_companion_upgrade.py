@@ -211,13 +211,13 @@ class QuickActionBarTests(unittest.TestCase):
 
     def test_set_timer_active_toggles_label(self):
         bar = QuickActionBar()
-        self.assertEqual(bar.btn_timer.text(), "⏱️ 25분 집중")
+        self.assertEqual(bar.btn_timer.text(), "25분 집중")
 
         bar.set_timer_active(True)
-        self.assertEqual(bar.btn_timer.text(), "⏱️ 타이머 중지")
+        self.assertEqual(bar.btn_timer.text(), "타이머 중지")
 
         bar.set_timer_active(False)
-        self.assertEqual(bar.btn_timer.text(), "⏱️ 25분 집중")
+        self.assertEqual(bar.btn_timer.text(), "25분 집중")
         bar.close()
 
     def test_fit_near_pet_positioning_and_clamping(self):
@@ -243,16 +243,16 @@ class QuickActionBarTests(unittest.TestCase):
         bar.close()
 
     def test_timer_badge_formatting_and_painting(self):
-        self.assertEqual(format_badge_text("집중", 1499), "🍅 24:59")
-        self.assertEqual(format_badge_text("focus", 60), "🍅 01:00")
-        self.assertEqual(format_badge_text("휴식", 299), "☕ 04:59")
-        self.assertEqual(format_badge_text("기타", 120), "⏱️ 02:00")
+        self.assertEqual(format_badge_text("집중", 1499), "집중 24:59")
+        self.assertEqual(format_badge_text("focus", 60), "집중 01:00")
+        self.assertEqual(format_badge_text("휴식", 299), "휴식 04:59")
+        self.assertEqual(format_badge_text("기타", 120), "02:00")
 
         # Paint badge on QPainter
         img = QImage(160, 60, QImage.Format.Format_ARGB32_Premultiplied)
         img.fill(Qt.GlobalColor.transparent)
         painter = QPainter(img)
-        paint_timer_badge(painter, QRect(10, 10, 100, 30), "🍅 24:59")
+        paint_timer_badge(painter, QRect(10, 10, 100, 30), "집중 24:59")
         painter.end()
 
 

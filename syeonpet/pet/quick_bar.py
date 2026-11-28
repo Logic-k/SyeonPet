@@ -5,9 +5,14 @@ directly above Syeon upon a single click, and renders a live Pomodoro badge.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+from PySide6.QtCore import QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFont, QPainter, QPen
+from PySide6.QtWidgets import QGraphicsDropShadowEffect, QHBoxLayout, QPushButton, QWidget
+
+from syeonpet.ui import theme
+
+# Transparent room around the pill for its shadow (left, top, right, bottom).
+_SHADOW_MARGINS = (10, 6, 10, 12)
 
 
 class QuickActionBar(QWidget):
@@ -41,73 +46,38 @@ class QuickActionBar(QWidget):
         self._setup_ui()
 
     def _setup_ui(self) -> None:
-        self.setStyleSheet("""
-            QWidget#BarContainer {
-                background-color: rgba(255, 253, 249, 0.96);
-                border: 1px solid #d7e3ee;
-                border-radius: 18px;
-            }
-            QPushButton {
-                background-color: transparent;
-                border: 1px solid transparent;
-                border-radius: 13px;
-                padding: 6px 11px;
-                font-family: '맑은 고딕', 'Malgun Gothic', sans-serif;
-                font-size: 10pt;
-                font-weight: bold;
-                color: #2b3948;
-            }
-            QPushButton:hover {
-                background-color: #eef5fb;
-                border-color: #c9dbed;
-            }
-            QPushButton:pressed {
-                background-color: #ddeaf5;
-            }
-            QPushButton#TimerBtnActive {
-                background-color: #fff1ed;
-                border-color: #ffc4b3;
-                color: #d94824;
-            }
-            QPushButton#TimerBtnActive:hover {
-                background-color: #ffe5de;
-            }
-        """)
+        self.setStyleSheet(theme.qss_pill_bar() + theme.qss_tooltip())
 
         container = QWidget(self)
         container.setObjectName("BarContainer")
+        shadow = QGraphicsDropShadowEffect(container)
+        shadow.setBlurRadius(18)
+        shadow.setOffset(0, 3)
+        shadow.setColor(theme.qcolor("shadow"))
+        container.setGraphicsEffect(shadow)
 
         layout = QHBoxLayout(container)
         layout.setContentsMargins(7, 4, 7, 4)
-        layout.setSpacing(4)
+        layout.setSpacing(2)
 
-        self.btn_work = QPushButton("✨ 도움받기", container)
-        self.btn_work.setToolTip("업무 도움받기 창 열기")
-        self.btn_work.clicked.connect(self._on_work_clicked)
-        layout.addWidget(self.btn_work)
+        def add_button(icon: str, text: str, tip: str, slot) -> QPushButton:
+            button = QPushButton(text, container)
+            button.setIcon(theme.line_icon(icon))
+            button.setIconSize(QSize(16, 16))
+            button.setToolTip(tip)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(slot)
+            layout.addWidget(button)
+            return button
 
-        self.btn_finder = QPushButton("🔍 파일찾기", container)
-        self.btn_finder.setToolTip("초고속 파일 찾기 열기")
-        self.btn_finder.clicked.connect(self._on_finder_clicked)
-        layout.addWidget(self.btn_finder)
-
-        self.btn_bag = QPushButton("🎒 할일·메모", container)
-        self.btn_bag.setToolTip("션 가방(할 일·메모) 열기")
-        self.btn_bag.clicked.connect(self._on_bag_clicked)
-        layout.addWidget(self.btn_bag)
-
-        self.btn_timer = QPushButton("⏱️ 25분 집중", container)
-        self.btn_timer.setToolTip("25분 집중 타이머 시작 / 중지")
-        self.btn_timer.clicked.connect(self._on_timer_clicked)
-        layout.addWidget(self.btn_timer)
-
-        self.btn_wardrobe = QPushButton("👗 옷장", container)
-        self.btn_wardrobe.setToolTip("옷장 열기")
-        self.btn_wardrobe.clicked.connect(self._on_wardrobe_clicked)
-        layout.addWidget(self.btn_wardrobe)
+        self.btn_work = add_button("help", "도움받기", "업무 도움받기 창 열기", self._on_work_clicked)
+        self.btn_finder = add_button("search", "파일찾기", "초고속 파일 찾기 열기", self._on_finder_clicked)
+        self.btn_bag = add_button("note", "할일·메모", "션 가방(할 일·메모) 열기", self._on_bag_clicked)
+        self.btn_timer = add_button("timer", "25분 집중", "25분 집중 타이머 시작 / 중지", self._on_timer_clicked)
+        self.btn_wardrobe = add_button("hanger", "옷장", "옷장 열기", self._on_wardrobe_clicked)
 
         root_layout = QHBoxLayout(self)
-        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setContentsMargins(*_SHADOW_MARGINS)
         root_layout.addWidget(container)
 
         self.adjustSize()
@@ -115,12 +85,9 @@ class QuickActionBar(QWidget):
     def set_timer_active(self, is_active: bool) -> None:
         """Update timer pill button label and styling based on active state."""
         self._timer_active = bool(is_active)
-        if self._timer_active:
-            self.btn_timer.setText("⏱️ 타이머 중지")
-            self.btn_timer.setObjectName("TimerBtnActive")
-        else:
-            self.btn_timer.setText("⏱️ 25분 집중")
-            self.btn_timer.setObjectName("")
+        self.btn_timer.setText("타이머 중지" if self._timer_active else "25분 집중")
+        self.btn_timer.setIcon(theme.line_icon("timer", "accent_ink" if self._timer_active else "ink"))
+        self.btn_timer.setProperty("active", self._timer_active)
         self.btn_timer.style().unpolish(self.btn_timer)
         self.btn_timer.style().polish(self.btn_timer)
         self.adjustSize()
@@ -134,10 +101,11 @@ class QuickActionBar(QWidget):
         # Center horizontally over pet
         target_x = pet_geometry.center().x() - (bar_w // 2)
 
-        # Prefer placing above pet; flip below if clipping top edge
-        target_y = pet_geometry.top() - bar_h - 8
+        # Prefer placing the visible pill 8px above pet; flip below if clipping top edge
+        _left, top_pad, _right, bottom_pad = _SHADOW_MARGINS
+        target_y = pet_geometry.top() - 8 - bar_h + bottom_pad
         if target_y < screen_available_geometry.top():
-            target_y = pet_geometry.bottom() + 8
+            target_y = pet_geometry.bottom() + 8 - top_pad
 
         # Clamp within screen bounds
         min_x = screen_available_geometry.left() + 4
@@ -190,35 +158,39 @@ def format_badge_text(label: str, remaining_seconds: int) -> str:
     mins = max(0, remaining_seconds) // 60
     secs = max(0, remaining_seconds) % 60
     lbl = (label or "").strip().lower()
-    if lbl in ("집중", "focus"):
-        return f"🍅 {mins:02d}:{secs:02d}"
-    if lbl in ("휴식", "rest"):
-        return f"☕ {mins:02d}:{secs:02d}"
-    if lbl in ("긴 휴식", "long rest"):
-        return f"🛋️ {mins:02d}:{secs:02d}"
-    return f"⏱️ {mins:02d}:{secs:02d}"
+    names = {"집중": "집중", "focus": "집중", "휴식": "휴식", "rest": "휴식",
+             "긴 휴식": "긴 휴식", "long rest": "긴 휴식"}
+    clock = f"{mins:02d}:{secs:02d}"
+    return f"{names[lbl]} {clock}" if lbl in names else clock
 
 
 def paint_timer_badge(painter: QPainter, rect: QRect, text: str) -> None:
-    """Render a high-contrast pill badge inside rect."""
+    """Render the timer badge: paper pill, hairline, ink text, leaf-green dot."""
     if not text:
         return
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-    # Translucent rounded pill background
-    bg_color = QColor(24, 30, 38, 215)
-    border_color = QColor(255, 255, 255, 80)
-    painter.setPen(QPen(border_color, 1.2))
-    painter.setBrush(QBrush(bg_color))
-    radius = rect.height() / 2.0
-    painter.drawRoundedRect(rect, radius, radius)
+    pill = QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5)
+    radius = pill.height() / 2.0
+    painter.setPen(QPen(theme.qcolor("line_strong"), 1))
+    painter.setBrush(theme.qcolor("paper", 0.96))
+    painter.drawRoundedRect(pill, radius, radius)
 
-    # Centered white bold text
-    font = QFont("맑은 고딕", 9, QFont.Weight.Bold)
+    font = QFont(theme.FONT_FAMILY, 9, QFont.Weight.Bold)
     painter.setFont(font)
-    painter.setPen(QColor(255, 255, 255))
-    painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+    text_w = painter.fontMetrics().horizontalAdvance(text)
+    dot, gap = 6, 5
+    show_dot = text_w + dot + gap + 12 <= rect.width()
+    left = rect.center().x() + 1 - (text_w + (dot + gap if show_dot else 0)) / 2
+    if show_dot:
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(theme.qcolor("accent"))
+        painter.drawEllipse(QRectF(left, rect.center().y() + 1 - dot / 2, dot, dot))
+        left += dot + gap
+    painter.setPen(theme.qcolor("ink"))
+    painter.drawText(QRectF(left, rect.top(), text_w + 2, rect.height()),
+                     Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
 
     painter.restore()
 

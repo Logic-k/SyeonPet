@@ -29,7 +29,7 @@ def _timer_status_text(timer) -> str:
 
 def _attach_timer_cycle_and_cancel(timer_menu: QMenu, timer, status: QAction) -> QAction:
     """Attach Pomodoro cycle/cancel actions and live status refresh to *timer_menu*."""
-    timer_menu.addAction("🍅 사이클 시작 (집중25 + 휴식5)").triggered.connect(lambda: timer.start_cycle())
+    timer_menu.addAction("사이클 시작 (집중25 + 휴식5)").triggered.connect(lambda: timer.start_cycle())
     cancel = timer_menu.addAction("타이머 취소")
     cancel.triggered.connect(timer.cancel)
 

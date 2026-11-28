@@ -125,7 +125,7 @@ class PetWidget(QWidget):
             self.update()
 
     def set_timer_badge(self, text: str) -> None:
-        """Update visible timer badge text above the pet (e.g. 🍅 24:50)."""
+        """Update visible timer badge text above the pet (e.g. 집중 24:50)."""
         new_text = str(text or "")
         if new_text != self.timer_badge_text:
             self.timer_badge_text = new_text
@@ -269,9 +269,15 @@ class PetWidget(QWidget):
         """Focus-timer badge above a sprite drawn at (x, y) with this width."""
         return QRect(x + (width - 88) // 2, max(2, y - 26), 88, 22)
 
+    def _sprite_headroom(self) -> int:
+        """Transparent rows above the current frame's outline; the bubble may sit there."""
+        idx = min(self.frame_idx, len(self._animation_meta()["frames"]) - 1)
+        top = self._mask_region(idx).boundingRect().top() + self._render_offset_y(self._cur_scaled_pm())
+        return max(0, top)
+
     def _relayout(self):
         floor = self.y() + self.height()
-        extra = self.bubble_widget.height() + 4 if (
+        extra = max(0, self.bubble_widget.height() + 4 - self._sprite_headroom()) if (
             self.bubble_widget is not None and self.bubble_widget.isVisible()) else 0
         new_h = self.base_height + extra
         if new_h != self.height():

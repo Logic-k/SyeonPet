@@ -59,6 +59,7 @@ APP_FILES = (
     "syeonpet/ui/__init__.py",
     "syeonpet/ui/pet_menu.py",
     "syeonpet/ui/shortcut_helper.py",
+    "syeonpet/ui/theme.py",
     "syeonpet/docs/__init__.py",
     "syeonpet/docs/batch.py",
     "syeonpet/docs/compare.py",

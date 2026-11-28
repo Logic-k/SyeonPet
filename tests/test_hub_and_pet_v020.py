@@ -211,10 +211,10 @@ class HubAndPetV020Tests(unittest.TestCase):
     # 2. Timer Badge Formatting and Rendering
     def test_format_badge_text_and_pet_badge_paint(self):
         focus_formatted = format_badge_text("집중", 1495)
-        self.assertEqual(focus_formatted, "🍅 24:55")
+        self.assertEqual(focus_formatted, "집중 24:55")
 
         rest_formatted = format_badge_text("휴식", 300)
-        self.assertEqual(rest_formatted, "☕ 05:00")
+        self.assertEqual(rest_formatted, "휴식 05:00")
 
         self.pet.set_timer_badge(focus_formatted)
         self.assertEqual(self.pet.timer_badge_text, focus_formatted)
