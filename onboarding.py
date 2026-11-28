@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QObject, Qt, QTimer
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
 from behavior import BehaviorController
 from bubble import SpeechBubble
@@ -15,6 +15,8 @@ class OnboardingTour(QObject):
 
     Stationary by default so computer novices never have to chase moving buttons.
     """
+
+    ended = Signal(str)  # "completed" or "skipped"
 
     def __init__(self, pet: PetWidget, behavior: BehaviorController,
                  bubble: SpeechBubble, steps: list[dict], keep_stationary: bool = True):
@@ -79,7 +81,7 @@ class OnboardingTour(QObject):
 
     def next(self):
         if self.index >= len(self.steps) - 1:
-            self.finish()
+            self.finish("completed")
             return
         self.index += 1
         self._arrived = False
@@ -98,7 +100,7 @@ class OnboardingTour(QObject):
         self.bubble.show_step(self._step_text(self.index), self.index, len(self.steps), True)
         self.pet._relayout()
 
-    def finish(self):
+    def finish(self, outcome: str = "skipped"):
         if not self.active:
             return
         self.index = -1
@@ -111,6 +113,7 @@ class OnboardingTour(QObject):
             self.behavior.idle()
         elif not self.pet._dragging and not self.behavior._fell:
             self.behavior.play_one_shot("celebrate", then="idle")
+        self.ended.emit(outcome)
 
     def refresh_motion_policy(self):
         if not self.active:

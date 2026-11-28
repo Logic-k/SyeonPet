@@ -8,7 +8,6 @@ sys.dont_write_bytecode = True
 import json
 import os
 import random
-import time
 from pathlib import Path
 from version import APP_VERSION
 
@@ -47,7 +46,7 @@ from focus_timer import FocusTimer
 from motion_policy import MotionPreference, effective_reduced_motion, resume_motion_changes
 from onboarding import OnboardingTour
 from pet import ASSETS, PetWidget, SpriteBank
-from syeonpet.pet.companion_care import OfficeCareScheduler
+from syeonpet.pet.companion_care import AMBIENT_INTERVAL_MINUTES, AmbientChatClock, OfficeCareScheduler
 from syeonpet.pet.quick_bar import QuickActionBar, format_badge_text
 from syeonpet.ui.pet_menu import (
     add_focus_timer_menu,
@@ -124,6 +123,22 @@ def show_companion_message(behavior, bubble, speech_enabled, text):
     if saved is not None and saved["mode"] not in ("idle", "walk"):
         return False
     bubble.show_temporary(text)
+    return True
+
+
+def speak_ambient_line(behavior, bubble, speech_enabled, tour_active, clock, pick_line):
+    """Syeon's unprompted line: one per ambient clock gap, never over another bubble."""
+    if (not speech_enabled or tour_active or behavior.pet._dragging or not bubble.isHidden()
+            or behavior.mode != "idle" or not clock.due()):
+        return False
+    picked = pick_line()
+    if not picked:
+        return False
+    msg, motion = picked
+    bubble.show_temporary(msg)
+    if motion and behavior.can_play_extra_motion(motion):
+        behavior.play_extra_motion(motion)
+    clock.spoke()
     return True
 
 
@@ -302,7 +317,7 @@ def main() -> int:
     bubble = SpeechBubble(pet)
     pet.bubble_widget = bubble
     behavior = BehaviorController(pet)
-    behavior.base_walk_speed = float(cfg.get("walk_speed", 190))
+    behavior.base_walk_speed = float(cfg.get("walk_speed", behavior.WALK_SPEED))
     behavior.WALK_SPEED = behavior.base_walk_speed
     behavior.click_actions.update(cfg.get("click_actions", {}))
     behavior.click_actions["double_click"] = preferences["double_click"]
@@ -340,28 +355,19 @@ def main() -> int:
     care_catalog = cfg.get("care_lines", {})
     care_scheduler = OfficeCareScheduler()
     ambient_state = {"on": preferences["speech"]}
-    ambient_until = 0.0
+    ambient_clock = AmbientChatClock(cfg.get("ambient_interval_minutes", AMBIENT_INTERVAL_MINUTES))
 
-    def ambient_tick():
-        nonlocal ambient_until
-        if (not ambient_state["on"] or tour.active or pet._dragging or not bubble.isHidden()):
-            return
-        if time.monotonic() < ambient_until:
-            return
-        if behavior.mode == "idle" and random.random() < 0.40:
-            if care_catalog:
-                formatted = {k: [(ln, None) if isinstance(ln, str) else ln for ln in v] for k, v in care_catalog.items()}
-                msg, motion = care_scheduler.pick_care_message(custom_care_lines=formatted)
-                bubble.show_temporary(msg)
-                if motion and behavior.can_play_extra_motion(motion):
-                    behavior.play_extra_motion(motion)
-            elif ambient_lines:
-                bubble.show_temporary(random.choice(ambient_lines))
-            ambient_until = time.monotonic() + 5.0
+    def pick_ambient_line():
+        if care_catalog:
+            formatted = {k: [(ln, None) if isinstance(ln, str) else ln for ln in v] for k, v in care_catalog.items()}
+            return care_scheduler.pick_ambient_message(custom_care_lines=formatted)
+        return (random.choice(ambient_lines), None) if ambient_lines else None
 
+    # A busy moment only postpones the line to the next minute's check.
     ambient_timer = QTimer()
-    ambient_timer.setInterval(20000)
-    ambient_timer.timeout.connect(ambient_tick)
+    ambient_timer.setInterval(60000)
+    ambient_timer.timeout.connect(lambda: speak_ambient_line(
+        behavior, bubble, ambient_state["on"], tour.active, ambient_clock, pick_ambient_line))
     ambient_timer.start()
 
     chat_panel.prompt_conversation.task_feedback.connect(
@@ -569,10 +575,13 @@ def main() -> int:
         QTimer.singleShot(5000, lambda: tray.showMessage("션 대화 복원", "다른 창의 대화도 보관되어 있어요."))
     QTimer.singleShot(0, updater_switch.notify_ready)
 
+    # Any record means the tour already showed: it starts by itself only on the
+    # first launch and stays available from 설정 > 사용 안내 보기.
+    tour.ended.connect(lambda outcome: save_preference("onboarding_seen", outcome))
     if cfg.get("start_onboarding_on_launch", False) and settings.value("onboarding_seen") is None:
         def start_first_tour():
             if not behavior.fully_asleep:
-                save_preference("onboarding_seen", True)
+                save_preference("onboarding_seen", "shown")  # quitting mid-tour counts too
                 tour.start()
         QTimer.singleShot(1200, start_first_tour)
 

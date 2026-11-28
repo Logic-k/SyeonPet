@@ -1,8 +1,9 @@
 {
   "display_size": 150,
-  "walk_speed": 190,
+  "walk_speed": 120,
   "start_onboarding_on_launch": true,
   "ambient_chatter": true,
+  "ambient_interval_minutes": [30, 60],
   "ambient_lines": [
     "오늘도 좋은 하루 보내세요! 🌱",
     "잠깐 스트레칭 어때요? 🙆",

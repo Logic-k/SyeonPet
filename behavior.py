@@ -25,7 +25,9 @@ class BehaviorController(QObject):
     wave, celebrate, and the onboarding tour (which owns the pet while active).
     """
 
-    WALK_SPEED, WALK_SPEED_SLOW, WALK_RAMP_SECONDS = 190, 80, 0.25
+    WALK_SPEED, WALK_SPEED_SLOW, WALK_RAMP_SECONDS = 120, 55, 0.25
+    # Rest between moves; long enough that a walk across the screen is occasional.
+    IDLE_REST_SECONDS, IDLE_REST_SECONDS_SLOW = (10.0, 20.0), (25.0, 45.0)
     THINKING_MIN_SECONDS = 0.8
     AUTO_NAP_SECONDS, AUTO_NAP_SECONDS_SLOW = (60.0, 120.0), (120.0, 240.0)
 
@@ -288,7 +290,7 @@ class BehaviorController(QObject):
         self._set_fully_asleep(False)
         if reset_count:
             self.idle_ticks = 0
-        rest = seconds or (random.uniform(9.0, 16.0) if self.slow else random.uniform(2.5, 6.0))
+        rest = seconds or random.uniform(*(self.IDLE_REST_SECONDS_SLOW if self.slow else self.IDLE_REST_SECONDS))
         bridge = "turn_front" if was_walking else ("wake_bridge" if was_sleeping else None)
         self._set_pose("idle", "idle", seconds=rest, bridge=bridge, start_frame=wake_frame)
         if was_walking and self.mode == "idle":

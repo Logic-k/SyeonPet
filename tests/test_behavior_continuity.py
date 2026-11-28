@@ -1,8 +1,10 @@
 """Elapsed-time movement and action-boundary regression simulations."""
 import os
 import copy
+import json
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -276,6 +278,23 @@ class BehaviorContinuityTests(unittest.TestCase):
                 self.assertAlmostEqual(a[-1][2], self.behavior.WALK_SPEED)
                 self.assertLessEqual(abs(a[-1][1] - b[-1][1]), 1)
                 self.assertGreater(a[-1][1] - a[0][1], self.behavior.WALK_SPEED)
+
+    def test_default_walk_is_slower_and_rests_longer_than_before(self):
+        # Up to 0.2.18 Syeon walked at 190 px/s (차분 모드 80) after rests of
+        # 2.5-6 s (차분 모드 9-16 s): a walk every few seconds caught the eye.
+        self.assertLess(BehaviorController.WALK_SPEED_SLOW, BehaviorController.WALK_SPEED)
+        self.assertLess(BehaviorController.WALK_SPEED, 190)
+        self.assertLess(BehaviorController.WALK_SPEED_SLOW, 80)
+        root = Path(__file__).resolve().parents[1]
+        for name in ("config.json", "tools/default-config.json"):
+            cfg = json.loads((root / name).read_text(encoding="utf-8"))
+            self.assertEqual(cfg["walk_speed"], BehaviorController.WALK_SPEED, name)
+        for slow, old_longest in ((False, 6.0), (True, 16.0)):
+            with self.subTest(slow=slow):
+                self.behavior.set_slow(slow)
+                for _ in range(40):
+                    self.behavior.idle()
+                    self.assertGreater(self.behavior.mode_until - time.monotonic(), old_longest)
 
     def test_walk_brakes_without_overshoot_and_reaches_exact_target(self):
         trace = self.walk_trace(.016, seconds=8, target=320)

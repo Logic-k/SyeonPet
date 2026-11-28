@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from datetime import datetime
 import os
 from pathlib import Path
 import tempfile
@@ -18,6 +19,7 @@ from bubble import SpeechBubble
 from chat import ChatPanel
 from focus_timer import FocusTimer
 from pet import ASSETS, PetWidget, SpriteBank
+from syeonpet.pet.companion_care import AmbientChatClock, DEFAULT_CARE_LINES, OfficeCareScheduler
 
 
 class CompanionTests(unittest.TestCase):
@@ -193,44 +195,154 @@ class CompanionTests(unittest.TestCase):
             settings.setValue("follow_windows_motion", "false")
             self.assertFalse(main.load_pet_preferences(settings, cfg)["follow_windows_motion"])
 
+    def launch_main(self, path, cfg, starts, during=None):
+        """Run main() once with the tour's start recorded; returns the pet and behavior."""
+        shots, made = [], {}
+        def make_pet(*args, **kwargs):
+            made["pet"] = PetWidget(*args, **kwargs)
+            made["pet"].tick.stop()
+            return made["pet"]
+        def make_behavior(pet):
+            made["behavior"] = BehaviorController(pet)
+            made["behavior"].timer.stop()
+            return made["behavior"]
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(main, "QApplication", return_value=self.app))
+            stack.enter_context(patch.object(main, "load_config", return_value=cfg))
+            stack.enter_context(patch.object(main, "QSettings", side_effect=lambda *args: QSettings(path, QSettings.Format.IniFormat)))
+            stack.enter_context(patch.object(main, "PetWidget", side_effect=make_pet))
+            stack.enter_context(patch.object(main, "BehaviorController", side_effect=make_behavior))
+            tray = stack.enter_context(patch.object(main, "QSystemTrayIcon"))
+            stack.enter_context(patch.object(main, "UpdatePreparer"))
+            drafts = stack.enter_context(patch.object(main, "RestartDrafts"))
+            drafts.return_value.restore.return_value = False
+            drafts.return_value.remaining_count.return_value = 0
+            stack.enter_context(patch.object(main, "autostart_enabled", return_value=False))
+            stack.enter_context(patch.object(main.OnboardingTour, "start",
+                                             side_effect=lambda: starts.append(True)))
+            stack.enter_context(patch.object(main.QTimer, "singleShot",
+                                             side_effect=lambda ms, callback: shots.append((ms, callback))))
+            stack.enter_context(patch.object(self.app, "exec", return_value=0))
+            self.assertEqual(main.main(), 0)
+            for ms, callback in shots:
+                if ms == 1200:
+                    callback()
+            if during:
+                during(tray.return_value.setContextMenu.call_args.args[0])
+        for timer in self.app.findChildren(FocusTimer):
+            timer.setParent(None)
+            timer.deleteLater()
+        self.app.closeAllWindows()
+        self.app.processEvents()
+        return made
+
     def test_launch_tour_starts_by_itself_only_on_first_run(self):
         # The tour holds the pet still until 다음/완료, so a tour on every
         # launch looked like a pet that no longer moved.
+        cfg = {"start_onboarding_on_launch": True, "ambient_chatter": False,
+               "onboarding_steps": [{"text": "hello"}]}
+        def replay_from_menu(menu):
+            settings_menu = next(a.menu() for a in menu.actions() if a.menu() and any(
+                "사용 안내" in s.text() for s in a.menu().actions()))
+            next(a for a in settings_menu.actions() if "사용 안내" in a.text()).trigger()
         with tempfile.TemporaryDirectory() as temporary:
             path = str(Path(temporary) / "pet.ini")
             starts = []
-            def launch():
-                shots = []
-                with ExitStack() as stack:
-                    stack.enter_context(patch.object(main, "QApplication", return_value=self.app))
-                    stack.enter_context(patch.object(main, "load_config", return_value={
-                        "start_onboarding_on_launch": True, "ambient_chatter": False,
-                        "onboarding_steps": [{"text": "hello"}]}))
-                    stack.enter_context(patch.object(main, "QSettings", side_effect=lambda *args: QSettings(path, QSettings.Format.IniFormat)))
-                    stack.enter_context(patch.object(main, "QSystemTrayIcon"))
-                    stack.enter_context(patch.object(main, "UpdatePreparer"))
-                    drafts = stack.enter_context(patch.object(main, "RestartDrafts"))
-                    drafts.return_value.restore.return_value = False
-                    drafts.return_value.remaining_count.return_value = 0
-                    stack.enter_context(patch.object(main, "autostart_enabled", return_value=False))
-                    stack.enter_context(patch.object(main.OnboardingTour, "start",
-                                                     side_effect=lambda: starts.append(True)))
-                    stack.enter_context(patch.object(main.QTimer, "singleShot",
-                                                     side_effect=lambda ms, callback: shots.append((ms, callback))))
-                    stack.enter_context(patch.object(self.app, "exec", return_value=0))
-                    self.assertEqual(main.main(), 0)
-                    for ms, callback in shots:
-                        if ms == 1200:
-                            callback()
-                for timer in self.app.findChildren(FocusTimer):
-                    timer.setParent(None)
-                    timer.deleteLater()
-                self.app.closeAllWindows()
-                self.app.processEvents()
-            launch()
+            self.launch_main(path, cfg, starts)
             self.assertEqual(len(starts), 1)
-            launch()
-            self.assertEqual(len(starts), 1)
+            self.assertEqual(QSettings(path, QSettings.Format.IniFormat).value("onboarding_seen"), "shown")
+            self.launch_main(path, cfg, starts, during=replay_from_menu)
+            self.assertEqual(len(starts), 2)  # only the 사용 안내 보기 menu item started it
+            self.launch_main(path, cfg, starts)
+            self.assertEqual(len(starts), 2)
+
+    def test_tour_records_whether_it_was_completed_or_skipped(self):
+        tour = main.OnboardingTour(self.pet, self.behavior, self.bubble, [{"text": "a"}, {"text": "b"}])
+        outcomes = []
+        tour.ended.connect(outcomes.append)
+        tour.start()
+        tour.next()
+        tour.next()
+        self.assertFalse(tour.active)
+        tour.start()
+        self.bubble.skip_clicked.emit()
+        self.assertFalse(tour.active)
+        self.assertEqual(outcomes, ["completed", "skipped"])
+        tour._tick.stop()
+
+    def test_new_defaults_keep_choices_an_existing_user_already_saved(self):
+        # An older install keeps its own config.json and QSettings: the new
+        # quieter defaults must not reset what that user already has.
+        cfg = {"start_onboarding_on_launch": True, "ambient_chatter": True, "calm_mode": True,
+               "walk_speed": 190, "display_size": 200, "onboarding_steps": [{"text": "hello"}]}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = str(Path(temporary) / "pet.ini")
+            saved = QSettings(path, QSettings.Format.IniFormat)
+            for key, value in (("speech", False), ("calm", False), ("onboarding_seen", True)):
+                saved.setValue(key, value)
+            saved.sync()
+            starts = []
+            made = self.launch_main(path, cfg, starts)
+            self.assertEqual(starts, [])
+            self.assertEqual(made["pet"].display_size, 200)
+            self.assertFalse(made["behavior"].slow)
+            self.assertEqual(made["behavior"].WALK_SPEED, 190)
+            after = QSettings(path, QSettings.Format.IniFormat)
+            self.assertIn(after.value("onboarding_seen"), (True, "true"))
+            self.assertFalse(main.load_pet_preferences(after, cfg)["speech"])
+            self.assertFalse(main.load_pet_preferences(after, cfg)["calm"])
+
+    def test_unprompted_lines_wait_30_to_60_minutes_and_respect_the_speech_switch(self):
+        now = [1000.0]
+        clock = AmbientChatClock(clock=lambda: now[0])
+        self.assertEqual(clock.interval_seconds, (1800.0, 3600.0))
+        for bad in ([5], ["x", 1], [60, 30], [0, 10], None):
+            self.assertEqual(AmbientChatClock(bad).interval_seconds, (1800.0, 3600.0))
+        self.behavior.mode = "idle"
+        def speak(enabled=True):
+            return main.speak_ambient_line(self.behavior, self.bubble, enabled, False, clock,
+                                           lambda: ("QA_AMBIENT", None))
+        spoken = []
+        for minute in range(1, 6 * 60 + 1):
+            now[0] = 1000.0 + minute * 60
+            if speak(enabled=minute < 5 * 60):
+                spoken.append(minute)
+                self.bubble.hide()
+        self.assertGreaterEqual(spoken[0], 30)
+        self.assertLessEqual(spoken[0], 61)
+        gaps = [b - a for a, b in zip(spoken, spoken[1:])]
+        self.assertTrue(all(30 <= gap <= 61 for gap in gaps), gaps)
+        self.assertLess(spoken[-1], 5 * 60)  # 말풍선 표시 off: no line at all
+        # Another bubble on screen postpones the line instead of replacing it.
+        now[0] += 3601
+        self.bubble.show_temporary("QA_OTHER")
+        self.assertFalse(speak())
+        self.assertEqual(self.bubble.text.text(), "QA_OTHER")
+        self.bubble.hide()
+        self.assertTrue(speak())
+
+    def test_alerts_petting_and_task_feedback_never_wait_for_the_chatter_clock(self):
+        clock = AmbientChatClock(clock=lambda: 0.0)
+        self.assertFalse(clock.due())
+        self.assertTrue(self.feedback("success"))
+        self.bubble.hide()
+        self.assertTrue(main.show_companion_message(self.behavior, self.bubble, True, "QA_TIMER"))
+        self.assertEqual(self.bubble.text.text(), "QA_TIMER")
+        self.bubble.hide()
+        main.show_petting_line(self.bubble, True, False, "QA_PET")
+        self.assertEqual(self.bubble.text.text(), "QA_PET")
+        self.assertFalse(self.bubble.isHidden())
+
+    def test_time_of_day_greeting_comes_once_per_period_a_day(self):
+        scheduler = OfficeCareScheduler()
+        morning = {line for line, _motion in DEFAULT_CARE_LINES["morning"]}
+        general = {line for line, _motion in DEFAULT_CARE_LINES["general"]}
+        first, _ = scheduler.pick_ambient_message(datetime(2026, 11, 30, 8, 40))
+        later, _ = scheduler.pick_ambient_message(datetime(2026, 11, 30, 9, 40))
+        next_day, _ = scheduler.pick_ambient_message(datetime(2026, 12, 1, 8, 40))
+        self.assertIn(first, morning)
+        self.assertIn(later, general)
+        self.assertIn(next_day, morning)
 
     def test_runtime_signal_timer_and_preference_restart_integration(self):
         # Exercise real main wiring, pet, menu, prompt and QSettings. Only

@@ -219,6 +219,7 @@ class OfficeCareScheduler:
 
     def __init__(self, history_limit: int = 5):
         self._history: collections.deque[str] = collections.deque(maxlen=history_limit)
+        self._greeted: set[tuple] = set()
 
     @staticmethod
     def get_period(now: datetime | None = None) -> str:
@@ -241,7 +242,33 @@ class OfficeCareScheduler:
         custom_care_lines: dict[str, list[tuple[str, str | None]]] | None = None,
     ) -> tuple[str, str | None]:
         """Return (care_message, suggested_motion) ensuring no back-to-back repeats."""
-        period = self.get_period(now)
+        return self._pick(self.get_period(now), custom_care_lines)
+
+    def pick_ambient_message(
+        self,
+        now: datetime | None = None,
+        custom_care_lines: dict[str, list[tuple[str, str | None]]] | None = None,
+    ) -> tuple[str, str | None]:
+        """Like pick_care_message, but a time-of-day greeting comes once per period a day.
+
+        A second "좋은 아침이에요" an hour later reads as noise, so later lines in
+        the same period fall back to the general lines.
+        """
+        current = datetime.now() if now is None else now
+        period = self.get_period(current)
+        if period != "general":
+            key = (current.date(), period)
+            if key in self._greeted:
+                period = "general"
+            else:
+                self._greeted.add(key)
+        return self._pick(period, custom_care_lines)
+
+    def _pick(
+        self,
+        period: str,
+        custom_care_lines: dict[str, list[tuple[str, str | None]]] | None,
+    ) -> tuple[str, str | None]:
         catalog = custom_care_lines or DEFAULT_CARE_LINES
         lines = catalog.get(period) or catalog.get("general") or DEFAULT_CARE_LINES["general"]
 
@@ -255,3 +282,32 @@ class OfficeCareScheduler:
         chosen = random.choice(candidates)
         self._history.append(chosen[0])
         return chosen
+
+
+AMBIENT_INTERVAL_MINUTES = (30.0, 60.0)
+
+
+class AmbientChatClock:
+    """Spaces Syeon's unprompted lines a random 30-60 minutes apart.
+
+    Only lines Syeon starts unprompted wait on this; alerts and replies to the
+    user are shown at once by their own paths.
+    """
+
+    def __init__(self, interval_minutes=AMBIENT_INTERVAL_MINUTES, clock=time.monotonic):
+        try:
+            low, high = (float(v) for v in interval_minutes)
+        except (TypeError, ValueError):
+            low, high = AMBIENT_INTERVAL_MINUTES
+        if not (0 < low <= high < float("inf")):
+            low, high = AMBIENT_INTERVAL_MINUTES
+        self.interval_seconds = (low * 60.0, high * 60.0)
+        self._clock = clock
+        self._next = 0.0
+        self.spoke()  # nothing right at launch either
+
+    def due(self) -> bool:
+        return self._clock() >= self._next
+
+    def spoke(self) -> None:
+        self._next = self._clock() + random.uniform(*self.interval_seconds)
