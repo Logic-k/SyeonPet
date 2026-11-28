@@ -4,7 +4,7 @@ The sprite generator stretched every pose of a main-sheet row to the same box
 height, so crouches came out big and stretched-out poses small, and box
 centring pushed some poses sideways. This tool measures each frame's size as
 sqrt(silhouette area ratio x head ratio[cheek span, leaf width]) against idle
-frame 0, its floor line and its body axis (mean of face and feet x), then
+frame 0, its floor line and how far face and feet together sit off centre, then
 computes [scale, dx, dy] per frame (x' = scale*x + dx, after render_scale)
 that restores one body size and re-centres pushed poses. Pixels are never
 changed; PetWidget._frame_pm draws the fit after the outfit.
@@ -26,15 +26,23 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "Lib" / "site-packages")]
 
-from PySide6.QtGui import QImage, QPainter, QTransform
+from PySide6.QtGui import QImage, QPainter
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
+
+from syeonpet.pet.sprite_bank import IDLE_PLAYBACK, LIESLEEP_PLAYBACK, SLEEP_PLAYBACK
 
 ASSETS = ROOT / "assets"
 EXTRA_SHEETS = ("thinking", "extra_motions/stretch", "extra_motions/bow", "extra_motions/nuzzle",
                 "motion_bridges/sleep_bridge", "motion_bridges/turn_bridge")
 SOLID = 128
 SIDE = {"walk", "turn_bridge"}           # profile: leaf/cheek widths foreshorten
+# Sized by silhouette area alone: profiles, and lying sleep whose head is turned
+# into the pillow (cheeks and leaf foreshorten there too).
+AREA_ONLY = SIDE | {"liesleep"}
+# Packaged playback only shows these source frames; tolerance is checked on what plays.
+PLAYED = {"idle": {i for i, _ in IDLE_PLAYBACK}, "sleep": {i for i, _ in SLEEP_PLAYBACK},
+          "liesleep": {i for i, _ in LIESLEEP_PLAYBACK}}
 NORMALISE = {"idle", "wave", "sleep", "drag", "celebrate", "jump", "dance", "liesleep"}
 RECENTRE = {"idle", "wave", "sleep", "drag", "celebrate", "jump"}
 NO_AXIS_CHECK = {"walk", "turn_bridge", "dance", "liesleep", "still", "sleep_bridge", "nuzzle"}
@@ -128,7 +136,7 @@ def scaled_geometry(m: dict, state: str) -> dict:
 
 def size_metric(m: dict, ref: dict, state: str) -> float:
     area = math.sqrt(m["area"] / ref["area"])
-    if state in SIDE:
+    if state in AREA_ONLY:
         return area
     head = []
     if m["cheek_span"] and m["cheek_span"] > 0.6 * ref["cheek_span"]:
@@ -138,11 +146,27 @@ def size_metric(m: dict, ref: dict, state: str) -> float:
     return math.sqrt(area * math.prod(head) ** (1 / len(head))) if head else area
 
 
-def axis_x(m: dict, state: str) -> float:
-    face = (m["cheeks"][0][0] + m["cheeks"][1][0]) / 2 if len(m["cheeks"]) == 2 else None
-    if state == "drag":                  # feet dangle; the face is the body axis
-        return face if face is not None else m["cx"]
-    return (face + m["foot_cx"]) / 2 if face is not None else m["foot_cx"]
+def face_x(m: dict, state: str) -> float:
+    """Where the body hangs from: mid-cheeks, else the feet (or the box when dangling)."""
+    if len(m["cheeks"]) == 2:
+        return (m["cheeks"][0][0] + m["cheeks"][1][0]) / 2
+    return m["cx"] if state == "drag" else m["foot_cx"]
+
+
+def body_shift(m: dict, state: str, face_ref: float, foot_ref: float) -> float:
+    """How far the whole figure sits off its references.
+
+    Box centring moved face and feet together; a kick (celebrate) moves only the
+    feet and a head tilt (thinking, nuzzle) only the face, so only the offset
+    the two share counts. Dangling feet (drag) do not count at all.
+    """
+    face = face_x(m, state) - face_ref
+    if state == "drag" or len(m["cheeks"]) != 2:
+        return face
+    feet = m["foot_cx"] - foot_ref
+    if face * feet <= 0:
+        return 0.0
+    return face if abs(face) < abs(feet) else feet
 
 
 def median(values):
@@ -161,19 +185,20 @@ def compute_fits(data: dict) -> dict:
         caps, axes = [], []
         for g in geo:
             l, t, r, b = g["box"]
-            ax = axis_x(g, state) if state not in RENDER_SCALE else (l + r) / 2
+            ax = face_x(g, state) if state not in RENDER_SCALE else (l + r) / 2
             axes.append(ax)
             caps.append(min((g["baseline"] - TOP_MARGIN) / max(1, g["baseline"] - t),
                             (ax - SIDE_MARGIN) / max(1, ax - l),
                             (255 - SIDE_MARGIN - ax) / max(1, r - ax)))
         if state == "liesleep":          # meet the sleep bridge's last pose
-            target = size_metric(data["sleep_bridge"][5], ref, "sleep_bridge")
+            target = size_metric(data["sleep_bridge"][5], ref, "liesleep")
         elif state in NORMALISE:         # idle size, lowered only as far as the cell top forces
             target = min(1.0, min(c * s for c, s in zip(caps, sizes)) * (1 + CORRECT_TO))
         else:
             target = med
         row = []
         for g, size, cap, ax in zip(geo, sizes, caps, axes):
+            shift = body_shift(g, state, 128.0, 128.0) if state in RECENTRE else 0.0
             s = target / size
             if state not in NORMALISE:   # minimal fix: only outliers, only to the tolerance edge
                 lo, hi = med * (1 - CORRECT_TO), med * (1 + CORRECT_TO)
@@ -181,7 +206,7 @@ def compute_fits(data: dict) -> dict:
             s = min(s, cap)
             if abs(s - 1) <= (SCALE_EPS if state in NORMALISE else 0.004):
                 s = 1.0
-            goal = 128.0 if state in RECENTRE and abs(ax - 128) > AXIS_EPS else ax
+            goal = ax - shift if abs(shift) > AXIS_EPS else ax   # scale about the face, then re-centre
             dx, dy = goal - s * ax, g["baseline"] - s * g["baseline"]
             if s == 1.0:
                 dx, dy = float(round(dx)), 0.0
@@ -215,11 +240,15 @@ def check(data: dict, title: str, drawn: bool) -> tuple[list[str], int]:
              "|---|---|---|---|---|---|---|"]
     bad_total = 0
     for state, frames in data.items():
+        if state in PLAYED:
+            frames = [m for i, m in enumerate(frames) if i in PLAYED[state]]
         geo = frames if drawn else [scaled_geometry(m, state) for m in frames]
         sizes = [size_metric(g, ref, state) for g in geo]
         med, bmed = median(sizes), median([g["baseline"] for g in geo])
-        axes = [axis_x(g, state) for g in geo]
-        amed = median(axes)
+        face_ref = median([face_x(g, state) for g in geo])
+        foot_ref = median([g["foot_cx"] for g in geo])
+        axes = [body_shift(g, state, face_ref, foot_ref) for g in geo]
+        amed = 0.0
         bad = []
         for i, (sz, g, ax) in enumerate(zip(sizes, geo, axes)):
             why = []

@@ -21,10 +21,13 @@ ASSETS = ROOT / "assets"
 # Packaged playback as (source frame, ms). Idle holds one pose and lets the
 # procedural breath carry it, with a blink (the ^^ frame) every few seconds and
 # a rare sideways glance; sleep nods slowly from the slumped frames only, so the
-# "zzz" no longer pops in and out with the upright first frame.
+# "zzz" no longer pops in and out with the upright first frame. Lying sleep stays
+# in the pose the sleep bridge ends on (frames 0, 2, 4); frames 1, 3, 5 are a
+# taller, curled pose that made the body pump up and down every second.
 IDLE_PLAYBACK = ((0, 3400), (2, 140), (0, 4000), (6, 900), (0, 2800),
                  (2, 130), (0, 180), (2, 130), (0, 3600))
 SLEEP_PLAYBACK = ((1, 700), (2, 650), (3, 1300), (2, 650))
+LIESLEEP_PLAYBACK = ((0, 800), (2, 700), (4, 1100), (2, 700))
 # Breaths per radian of the monotonic clock: a resting breath is about 4 s,
 # a sleeping one about 5 s, a dangling one quicker.
 BREATH_RATE = {"idle": 1.5, "sleep": 1.2, "liesleep": 1.2, "drag": 2.0}
@@ -80,7 +83,7 @@ class SpriteBank:
         self._apply_frame_fits()
         sequences = [("idle", tuple(i for i, _ in IDLE_PLAYBACK), 8),
                      ("sleep", tuple(i for i, _ in SLEEP_PLAYBACK), 4),
-                     ("liesleep", (0, 2, 4, 5, 3, 1), 6),
+                     ("liesleep", tuple(i for i, _ in LIESLEEP_PLAYBACK), 6),
                      ("stretch", (0, 1, 2, 3, 2, 4, 5), 6),
                      ("bow", (0, 1, 2, 3, 2, 4, 5), 6)]
         for state, sequence, count in sequences:
@@ -93,7 +96,7 @@ class SpriteBank:
             elif state == "sleep":
                 durations = [ms for _, ms in SLEEP_PLAYBACK]
             elif state == "liesleep":
-                durations = [300, 300, 450, 300, 300, 450]
+                durations = [ms for _, ms in LIESLEEP_PLAYBACK]
             else:
                 durations[4] = 140
             meta["playback"] = {

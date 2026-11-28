@@ -34,12 +34,30 @@ def leaf_width(pm: QPixmap) -> int:
     return right - left + 1
 
 
+def silhouette(pm: QPixmap) -> dict:
+    """Alpha >= 64 box, area and centre x of the whole body and of its lower 60%."""
+    image = pm.toImage().convertToFormat(QImage.Format.Format_RGBA8888)
+    w, bpl, data = image.width(), image.bytesPerLine(), bytes(image.constBits())
+    rows = {}
+    for y in range(image.height()):
+        xs = [x for x, a in enumerate(data[y * bpl + 3:y * bpl + w * 4:4]) if a >= 64]
+        if xs:
+            rows[y] = xs
+    top, bottom = min(rows), max(rows)
+    low_from = top + 0.4 * (bottom - top + 1)
+    area = sum(len(xs) for xs in rows.values())
+    low = [x for y, xs in rows.items() if y >= low_from for x in xs]
+    return {"height": bottom - top + 1, "area": area,
+            "cx": sum(sum(xs) for xs in rows.values()) / area, "cx_low": sum(low) / len(low)}
+
+
 def changed_centroid(a: QPixmap, b: QPixmap):
-    """Centre of the pixels that differ between two frames (where the outfit is)."""
+    """Centre of the pixels the outfit clearly changes (not faint resampling fringes)."""
     pa, pb = pixels(a), pixels(b)
     xs = ys = n = 0
     for i in range(0, len(pa), 4):
-        if pa[i:i + 4] != pb[i:i + 4] and max(pa[i + 3], pb[i + 3]) > 128:
+        if (max(abs(pa[i + k] - pb[i + k]) for k in range(4)) > 40
+                and max(pa[i + 3], pb[i + 3]) > 128):
             p = i // 4
             xs, ys, n = xs + p % 256, ys + p // 256, n + 1
     return xs / n, ys / n, n
@@ -114,6 +132,32 @@ class PackagedFitTests(unittest.TestCase):
                 self.assertAlmostEqual(fit_x, scale * raw_x + dx, delta=1.5)
                 self.assertAlmostEqual(fit_y, scale * raw_y + dy, delta=1.5)
                 self.assertGreater(fit_n, raw_n * scale * scale * .8)
+
+    def played(self, state):
+        meta = self.pet._animation_meta(state)
+        return [silhouette(self.pet._frame_pm(i, state, False)) for i in range(len(meta["frames"]))]
+
+    def test_kicks_are_not_mistaken_for_a_body_shift(self):
+        # Celebrate kicks a foot out while the face stays put; centring on the
+        # feet once slid frames 2 and 7 four pixels left.
+        for state in ("celebrate", "wave", "sleep", "jump", "idle"):
+            frames = self.played(state)
+            for key in ("cx", "cx_low"):
+                values = sorted(f[key] for f in frames)
+                middle = values[len(values) // 2]
+                with self.subTest(state=state, centre=key):
+                    self.assertLessEqual(max(abs(v - middle) for v in values), 3.0, values)
+
+    def test_lying_sleep_keeps_one_height_and_size(self):
+        # Frames 1, 3, 5 are a taller curled pose; playing them made the body
+        # pump between 142 and 168 px every second.
+        frames = self.played("liesleep")
+        for key in ("height", "area"):
+            values = [f[key] ** (0.5 if key == "area" else 1) for f in frames]
+            middle = sorted(values)[len(values) // 2]
+            with self.subTest(measure=key):
+                self.assertLessEqual(max(abs(v / middle - 1) for v in values), .04, values)
+        self.assertEqual(self.bank.states["liesleep"]["playback"]["source_indices"][0], 0)
 
     def test_reversed_bridges_carry_reversed_fits(self):
         self.assertEqual(self.bank.states["wake_bridge"]["fit"],

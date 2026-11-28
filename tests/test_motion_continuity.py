@@ -111,7 +111,7 @@ class MotionContinuityTests(unittest.TestCase):
         bank = SpriteBank(ASSETS)
         for state, sequence in (("idle", (0, 2, 0, 6, 0, 2, 0, 2, 0)),
                                 ("sleep", (1, 2, 3, 2)),
-                                ("liesleep", (0, 2, 4, 5, 3, 1)),
+                                ("liesleep", (0, 2, 4, 2)),
                                 ("stretch", (0, 1, 2, 3, 2, 4, 5)),
                                 ("bow", (0, 1, 2, 3, 2, 4, 5))):
             source = bank.states[state]
@@ -122,7 +122,7 @@ class MotionContinuityTests(unittest.TestCase):
             if state in ("stretch", "bow"):
                 self.assertEqual(sum(playback["durations"]), 1640)
             elif state == "liesleep":
-                self.assertEqual(playback["durations"], [300, 300, 450, 300, 300, 450])
+                self.assertEqual(playback["durations"], [800, 700, 1100, 700])
         self.assertEqual(bank.states["thinking"]["render_offset_y"], 11)
 
     def test_resting_pose_scale_preserves_source_canvas_and_floor(self):
