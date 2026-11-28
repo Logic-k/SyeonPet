@@ -176,18 +176,26 @@ def _render_pdf_pages(src: Path, out_dir: Path, first: int, count: int) -> dict[
         detail = _first_error_line(completed) if completed.returncode != 0 else ""
         if detail:
             reason += f": {detail[:120]}"
-    failed = {}
+    succeeded: set[int] = set()
+    failed: dict[int, str] = {}
     for line in lines:
-        if line.startswith("FAIL "):
+        if line.startswith("PAGE "):
+            try:
+                succeeded.add(int(line.split()[1]))
+            except (IndexError, ValueError):
+                continue
+        elif line.startswith("FAIL "):
             _tag, number, *why = line.split(" ", 2)
             failed[int(number)] = ("쪽을 이미지로 바꾸지 못했습니다"
                                    + (f": {why[0][:120]}" if why else ""))
     pages: dict[int, Path | str] = {}
     for number in range(first, first + count):
         image = out_dir / f"page-{number:04d}.png"
-        if number not in failed and image.is_file():
+        if number in succeeded and number not in failed and image.is_file():
             pages[number] = image
         else:
+            if image.is_file():
+                image.unlink(missing_ok=True)
             pages[number] = failed.get(number, reason)
     return pages
 
@@ -198,7 +206,9 @@ def ocr_pdf(src: str | Path, language: str = "ko-KR",
     """OCR a scanned PDF page by page.
 
     Returns ``(total_pages, pages)`` with each page as ``(number, text, error)``.
-    A page that fails carries its reason and the remaining pages are still read.
+    A page whose own recognition fails carries its reason and the remaining
+    pages are still read; an environment error (``OcrError``, e.g. a missing
+    OCR language pack) instead stops reading immediately and propagates.
     Only the first ``MAX_PDF_PAGES`` pages are read. Page images live in a
     temporary folder that is removed afterwards; the PDF is never modified.
     """
@@ -220,6 +230,8 @@ def ocr_pdf(src: str | Path, language: str = "ko-KR",
                     continue
                 try:
                     text = recognize_image(image, language=language)
+                except OcrError:
+                    raise
                 except Exception as exc:  # noqa: BLE001
                     pages.append((number, "", str(exc)))
                 else:

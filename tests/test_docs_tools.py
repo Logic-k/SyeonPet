@@ -581,6 +581,57 @@ class ScanPdfOcrTests(unittest.TestCase):
             self.assertEqual(src.read_bytes(), original)
             self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["_변환결과", "가정통신문 스캔.pdf"])
 
+    def test_unconfirmed_page_render_is_rejected_not_accepted_from_file_alone(self):
+        """winpdf.ps1이 쪽을 끝까지 그리지 못하고 죽으면, 디스크에 파일이 남아
+        있어도 "PAGE n" 완료 출력이 없는 쪽은 실패로 처리하고 그 파일은 지운다."""
+        from PySide6.QtGui import QColor, QImage
+
+        with tempfile.TemporaryDirectory() as d:
+            src = self._make_pdf(Path(d) / "스캔.pdf")
+            out_dir = Path(d) / "pages"
+            out_dir.mkdir()
+
+            def run(command, **kwargs):
+                self.assertEqual(Path(command[command.index("-File") + 1]).name, "winpdf.ps1")
+                render_dir = Path(command[command.index("-OutDir") + 1])
+                image = QImage(50, 50, QImage.Format.Format_RGB32)
+                image.fill(QColor("white"))
+                self.assertTrue(image.save(str(render_dir / "page-0001.png")))
+                # 2쪽: 렌더 중 죽어 PNG는 (불완전하게) 남았지만 완료 출력은 없다.
+                (render_dir / "page-0002.png").write_bytes(b"")
+                return SimpleNamespace(returncode=1, stdout=b"PAGE 1\r\n", stderr=b"Render host crashed.")
+
+            with patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                    patch.object(ocr_mod.subprocess, "run", side_effect=run):
+                pages = ocr_mod._render_pdf_pages(src, out_dir, 1, 2)
+
+            self.assertEqual(pages[1], out_dir / "page-0001.png")
+            self.assertIsInstance(pages[2], str)
+            self.assertIn("쪽을 이미지로 바꾸지 못했습니다", pages[2])
+            self.assertFalse((out_dir / "page-0002.png").exists())
+
+    def test_environment_ocr_error_stops_reading_after_first_page(self):
+        """한국어 OCR 팩 미설치 같은 환경 오류는 첫 쪽에서 바로 멈추고 한 번만
+        보여야 한다 — 쪽마다 반복해 최대 100쪽까지 재시도하면 안 된다."""
+        with tempfile.TemporaryDirectory() as d:
+            src = self._make_pdf(Path(d) / "스캔.pdf")
+            run, _calls = self._fake_run(pages=5)
+            attempts = []
+
+            def boom(image, language="ko-KR", timeout=45):
+                attempts.append(image)
+                raise ocr_mod.OcrError("이 PC에서 Windows 한국어 글자 인식 언어를 찾지 못했습니다.")
+
+            with patch.object(ocr_mod, "_powershell_exe", return_value="powershell"), \
+                    patch.object(ocr_mod.subprocess, "run", side_effect=run), \
+                    patch.object(ocr_mod, "recognize_image", side_effect=boom):
+                result = ocr_mod.ocr_images([src], Path(d) / "out")
+
+            self.assertEqual(result.done, [])
+            self.assertEqual(len(attempts), 1)
+            self.assertEqual(result.failed,
+                             [(src, "이 PC에서 Windows 한국어 글자 인식 언어를 찾지 못했습니다.")])
+
     def test_page_limit_unreadable_and_broken_pdfs(self):
         with tempfile.TemporaryDirectory() as d:
             src = self._make_pdf(Path(d) / "긴 문서.pdf")
