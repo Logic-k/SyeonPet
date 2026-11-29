@@ -40,6 +40,22 @@ class DirectWorkWidgetTests(unittest.TestCase):
         self.assertEqual(self.widget.mode_combo.currentData(), "offline_direct")
         self.assertTrue(self.widget.submit_btn.isEnabled())
 
+    def test_input_example_is_not_cut_at_narrow_width(self):
+        full = "예: 학부모 총회 안내 문자 작성, 날짜는 3월 25일 오후 2시 강당"
+        edit = self.widget.input
+        self.widget.resize(700, 500)
+        self.app.processEvents()
+        self.app.processEvents()
+        self.assertEqual(edit.placeholderText(), full)
+        self.widget.resize(330, 500)  # the hub's 360px window
+        self.app.processEvents()
+        self.app.processEvents()
+        example = edit.placeholderText()
+        self.assertNotEqual(example, full)
+        self.assertIn("3월 25일 오후 2시", example)
+        self.assertLessEqual(edit.fontMetrics().horizontalAdvance(example), self.widget._input_example.room())
+        self.assertEqual(edit.toolTip(), full)
+
     def test_chip_click_populates_input(self):
         chips_buttons = self.widget.findChildren(QPushButton)
         # Find first chip button matching CHIPS[0][0]

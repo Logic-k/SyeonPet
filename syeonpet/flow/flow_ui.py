@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from optimizer_core import utf16_length
-from syeonpet.chat.dialogs import _ActionRow, sync_topmost_parent
+from syeonpet.chat.dialogs import _ActionRow, fit_placeholder, sync_topmost_parent
 from syeonpet.privacy.detector import mask_pii, summarize_pii
 from syeonpet.ui import theme
 from .assembler import (
@@ -93,7 +93,7 @@ _FLOW_STYLES = (
     f"{_S} QScrollArea {{ background: transparent; border: none; }}"
     f"{_S} QScrollArea > QWidget#qt_scrollarea_viewport,"
     f" {_S} QScrollArea > QWidget#qt_scrollarea_viewport > QWidget {{ background: {theme.css('paper')}; }}"
-    + theme.qss_fields(_S) + theme.qss_actions(_S) + theme.qss_scrollbar(_S)
+    + theme.qss_fields(_S) + theme.qss_actions(_S) + theme.qss_scrollbar(_S) + theme.qss_slider(_S)
     + f"{_S} QPushButton[variant=\"chip\"] {{ font-size: 9pt; }}"
 )
 
@@ -615,7 +615,8 @@ class FlowDialog(QDialog):
         refine_row = QHBoxLayout()
         self.refine_input = QLineEdit()
         self.refine_input.setAccessibleName("다듬기 한 줄 지시")
-        self.refine_input.setPlaceholderText("바꿀 방향을 한 줄로 남겨 주세요 (예: 더 짧게)")
+        self._refine_example = fit_placeholder(
+            self.refine_input, "바꿀 방향을 한 줄로 남겨 주세요 (예: 더 짧게)", "바꿀 방향 (예: 더 짧게)")
         self.refine_input.setMaxLength(2000)
         self.refine_button = QPushButton("다시 만들기")
         self.refine_button.setToolTip("AI 정리로 다듬습니다. AI 방식이 선택돼 있고 전송을 확인해야만 요청이 나갑니다.")

@@ -570,6 +570,46 @@ class FlowDialogTests(unittest.TestCase):
         self.assertIn("전체 상세 수준", prompt)
         self.assertIn("성과 중심", prompt)
 
+    def test_tuner_slider_takes_the_theme_green(self):
+        from PySide6.QtGui import QColor
+        from syeonpet.ui import theme
+        dialog = self._dialog()
+        self._start(dialog, "주간보고 써줘")
+        dialog._load_tuner()
+        self.app.processEvents()
+        slider = next(w for kind, _i, w, _o in dialog._tuner_widgets
+                      if kind == "slider" and _i == "length_scale")
+        slider.setValue(2)
+        image = slider.grab().toImage()
+        accent = theme.qcolor("accent")
+        windows_blue = QColor("#0067c0")
+
+        def near(color, target):
+            return (abs(color.red() - target.red()) + abs(color.green() - target.green())
+                    + abs(color.blue() - target.blue())) < 40
+        pixels = [image.pixelColor(x, y) for x in range(image.width()) for y in range(image.height())]
+        self.assertTrue(any(near(c, accent) for c in pixels))
+        self.assertFalse(any(near(c, windows_blue) for c in pixels))
+
+    def test_refine_example_is_not_cut_at_narrow_width(self):
+        full = "바꿀 방향을 한 줄로 남겨 주세요 (예: 더 짧게)"
+        dialog = self._dialog()
+        self._start(dialog, "주간보고 써줘")
+        dialog._finish_generation()
+        edit = dialog.refine_input
+        dialog.resize(900, 640)
+        self.app.processEvents()
+        self.app.processEvents()
+        self.assertEqual(edit.placeholderText(), full)
+        dialog.resize(420, 640)
+        self.app.processEvents()
+        self.app.processEvents()
+        example = edit.placeholderText()
+        self.assertNotEqual(example, full)
+        self.assertIn("예: 더 짧게", example)
+        self.assertLessEqual(edit.fontMetrics().horizontalAdvance(example), dialog._refine_example.room())
+        self.assertEqual(edit.toolTip(), full)
+
     def test_complete_label_full_when_all_answered(self):
         dialog = self._dialog()
         self._start(dialog, WEEKLY)

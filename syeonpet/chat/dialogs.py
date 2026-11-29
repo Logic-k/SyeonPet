@@ -1,7 +1,7 @@
 """Dialogs and UI helpers for prompt conversation."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
     QLayout, QLineEdit, QMessageBox, QPushButton, QSizePolicy,
@@ -150,6 +150,52 @@ class _ActionRow(QLayout):
                 x += width + spacing
             y += height + spacing
         return max(0, y - rect.y() - spacing)
+
+
+class _FitPlaceholder(QObject):
+    """Swap a placeholder example for its shorter wording when the full one
+    would be cut off; the full example stays in the tooltip."""
+
+    _EVENTS = (QEvent.Type.Resize, QEvent.Type.FontChange, QEvent.Type.StyleChange, QEvent.Type.Show)
+
+    def __init__(self, edit, full: str, short: str):
+        super().__init__(edit)
+        self._edit, self._full, self._short = edit, full, short
+        if not edit.toolTip():
+            edit.setToolTip(full)
+        edit.installEventFilter(self)
+        if isinstance(edit, QTextEdit):
+            edit.viewport().installEventFilter(self)
+        self.apply()
+
+    def eventFilter(self, obj, event):
+        if event.type() in self._EVENTS:
+            # Geometry and fonts settle after the event; measure then.
+            QTimer.singleShot(0, self.apply)
+        return False
+
+    def room(self) -> int:
+        edit = self._edit
+        if isinstance(edit, QTextEdit):
+            return edit.viewport().width() - 2 * int(edit.document().documentMargin())
+        margins = edit.textMargins()
+        # Frame, style sheet padding and the text cursor gap of a QLineEdit.
+        return edit.contentsRect().width() - margins.left() - margins.right() - 14
+
+    def apply(self) -> None:
+        try:
+            fits = self._edit.fontMetrics().horizontalAdvance(self._full) <= self.room()
+        except RuntimeError:  # the edit is already gone
+            return
+        text = self._full if fits else self._short
+        if self._edit.placeholderText() != text:
+            self._edit.setPlaceholderText(text)
+
+
+def fit_placeholder(edit, full: str, short: str) -> _FitPlaceholder:
+    """Keep *edit*'s example readable at any width: *short* replaces *full*
+    whenever *full* would not fit on the single placeholder line."""
+    return _FitPlaceholder(edit, full, short)
 
 
 class _StatusText(QTextEdit):

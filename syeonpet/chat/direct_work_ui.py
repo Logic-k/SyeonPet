@@ -151,7 +151,10 @@ class DirectWorkWidget(QWidget):
         layout.addLayout(input_toolbar)
 
         self.input = QTextEdit()
-        self.input.setPlaceholderText("예: 학부모 총회 안내 문자 작성, 날짜는 3월 25일 오후 2시 강당")
+        from syeonpet.chat.dialogs import fit_placeholder
+        self._input_example = fit_placeholder(
+            self.input, "예: 학부모 총회 안내 문자 작성, 날짜는 3월 25일 오후 2시 강당",
+            "예: 총회 안내 문자, 3월 25일 오후 2시 강당")
         self.input.setAccessibleName("바로 작성 요청 입력")
         self.input.setMinimumHeight(70)
         self.input.textChanged.connect(self._on_input_changed)
