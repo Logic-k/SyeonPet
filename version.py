@@ -1,3 +1,3 @@
 """Version of this installed source/portable package."""
 
-APP_VERSION = "0.2.18"
+APP_VERSION = "0.2.19"
