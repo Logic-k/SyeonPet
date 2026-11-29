@@ -462,6 +462,9 @@ class FileFinderWidget(QWidget):
         while self.card_lay.count() > 1:
             item = self.card_lay.takeAt(0)
             if item.widget():
+                # Hide now: until the deferred delete runs, a stale card keeps its old
+                # width and pokes out past the new, narrower cards.
+                item.widget().hide()
                 item.widget().deleteLater()
 
         self.section_title.setText(f"🕒 최근 수정·다운로드한 문서 ({len(results)}개)" if not q else f"🔍 검색 결과 ({len(results)}개 발견)")

@@ -432,6 +432,28 @@ class FileFinderTests(unittest.TestCase):
         self.assertIsNotNone(dlg.finder_widget)
         dlg.close()
 
+    def test_new_search_hides_old_cards_and_fits_narrow_width(self):
+        from PySide6.QtCore import Qt
+        from syeonpet.finder.finder_ui import FileCardWidget
+        for name in ("2026 기초학력 지원 계획서.txt", "기초학력 진단 결과 정리.csv", "예산표.csv"):
+            (self.base / name).write_text("내용", encoding="utf-8")
+        widget = FileFinderWidget(index=build_index(self.base))
+        widget.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+        self.addCleanup(widget.close)
+        widget.show()
+        widget.resize(460, 650)
+        widget.do_search("")
+        self.app.processEvents()
+        # A second search replaces the cards before any deferred delete can run.
+        widget.resize(360, 650)
+        widget.do_search("진단")
+        self.app.processEvents()
+        shown = [c for c in widget.card_box.findChildren(FileCardWidget) if not c.isHidden()]
+        self.assertEqual(len(shown), 1)
+        viewport = widget.scroll.viewport().width()
+        for card in shown:
+            self.assertLessEqual(card.geometry().right(), viewport)
+
 
 if __name__ == "__main__":
     unittest.main()

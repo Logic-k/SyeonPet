@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -20,12 +20,48 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QStyle,
+    QStyleOptionFrame,
     QVBoxLayout,
     QWidget,
 )
 
 from syeonpet.ui import theme
 from syeonpet.work.tasks_memo import BagTaskManager, TaskItem
+
+
+TASK_HINTS = (
+    "할 일 내용을 적어주세요 (예: 금요일 오전까지 연수 안내장 발송)",
+    "할 일을 적어주세요 (예: 금요일까지 연수 안내장 발송)",
+    "할 일을 적어주세요 (예: 연수 안내장 발송)",
+    "할 일을 적어주세요",
+)
+
+
+class _TaskLineEdit(QLineEdit):
+    """Shows the longest task hint that fits, so the example is never cut mid-word."""
+
+    def hint_room(self) -> int:
+        opt = QStyleOptionFrame()
+        self.initStyleOption(opt)
+        rect = self.style().subElementRect(QStyle.SubElement.SE_LineEditContents, opt, self)
+        margins = self.textMargins()
+        return rect.width() - margins.left() - margins.right() - 4  # QLineEdit's 2px side margins
+
+    def fit_hint(self) -> None:
+        room, metrics = self.hint_room(), self.fontMetrics()
+        hint = next((h for h in TASK_HINTS if metrics.horizontalAdvance(h) <= room), TASK_HINTS[-1])
+        self.setPlaceholderText(hint)
+        self.setToolTip("" if hint == TASK_HINTS[0] else TASK_HINTS[0])
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.fit_hint()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            self.fit_hint()
 
 
 def _icon_button(text: str, icon: str, parent: QWidget) -> QPushButton:
@@ -131,14 +167,15 @@ class BagWorkspaceWidget(QWidget):
 
         layout.addWidget(timer_box)
 
-        # 2. Quick Task Input Bar
+        # 2. Quick Task Input Bar: the task text gets a full-width line so its
+        # example stays readable; deadline and add sit on the line below.
+        self.txt_task = _TaskLineEdit(self)
+        self.txt_task.setPlaceholderText(TASK_HINTS[0])
+        self.txt_task.returnPressed.connect(self._on_add_task_clicked)
+        layout.addWidget(self.txt_task)
+
         input_row = QHBoxLayout()
         input_row.setSpacing(6)
-
-        self.txt_task = QLineEdit(self)
-        self.txt_task.setPlaceholderText("할 일 내용을 적어주세요 (예: 금요일 오전까지 연수 안내장 발송)")
-        self.txt_task.returnPressed.connect(self._on_add_task_clicked)
-        input_row.addWidget(self.txt_task, stretch=4)
 
         self.cmb_due = QComboBox(self)
         today = datetime.date.today()

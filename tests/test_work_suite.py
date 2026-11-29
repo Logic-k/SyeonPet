@@ -355,6 +355,33 @@ class TestBagUI(unittest.TestCase):
             self.assertEqual(widget.timer_seconds_left, 0)
             self.assertEqual(widget.lbl_countdown.text(), "--:--")
 
+    def test_task_hint_is_never_cut_at_narrow_width(self):
+        from PySide6.QtCore import Qt
+        from syeonpet.work.bag_ui import TASK_HINTS
+        with tempfile.TemporaryDirectory() as tmpdir:
+            widget = BagWorkspaceWidget(Path(tmpdir) / "hint_tasks.json")
+            widget.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+            self.addCleanup(widget.close)
+            widget.show()
+            edit = widget.txt_task
+            for width in (600, 360, 300):
+                widget.resize(width, 650)
+                self.app.processEvents()
+                hint = edit.placeholderText()
+                self.assertIn(hint, TASK_HINTS)
+                if hint != TASK_HINTS[-1]:
+                    self.assertLessEqual(edit.fontMetrics().horizontalAdvance(hint), edit.hint_room(), width)
+                # The task text has its own line, wider than the deadline picker beside the add button.
+                self.assertGreater(edit.width(), widget.cmb_due.width())
+                self.assertEqual(edit.toolTip(), "" if hint == TASK_HINTS[0] else TASK_HINTS[0])
+            widget.resize(600, 650)
+            self.app.processEvents()
+            self.assertEqual(edit.placeholderText(), TASK_HINTS[0])
+            widget.resize(360, 650)
+            self.app.processEvents()
+            self.assertNotEqual(edit.placeholderText(), TASK_HINTS[0])
+            self.assertIn("예:", edit.placeholderText())
+
 
 class TestWebAIBridge(unittest.TestCase):
     def test_web_ai_bridge(self):
