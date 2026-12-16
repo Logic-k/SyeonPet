@@ -159,6 +159,35 @@ class ExecutorTests(unittest.TestCase):
         self.assertTrue(executor.result.journal.is_file())
         self.assertEqual(core.latest_journal(self.root), executor.result.journal)
 
+    def test_step_one_moves_exactly_one_file_and_peek_names_it(self):
+        touch(self.desktop / "보고서.docx", age_minutes=90)
+        touch(self.desktop / "사진.png", age_minutes=90)
+        plan = core.build_plan(self.desktop, core.TidyRules(), now=time.time())
+        executor = core.TidyExecutor(plan)
+        self.assertEqual(executor.peek(), plan.moves[0])
+        move, moved = executor.step_one()
+        self.assertEqual(move, plan.moves[0])
+        self.assertTrue(moved)
+        self.assertEqual(len(executor.moved), 1)
+        self.assertEqual(executor.result.moved, 0)  # the result is filled when the run ends
+        self.assertIsNone(core.latest_journal(self.root))  # journal waits for the end
+        self.assertEqual(executor.peek(), plan.moves[1])
+        self.assertTrue((self.desktop / "사진.png").is_file())
+        self.assertEqual(executor.step_one(), (plan.moves[1], True))
+        self.assertIsNone(executor.step_one())
+        self.assertEqual(executor.result.moved, 2)
+        self.assertTrue(executor.result.journal.is_file())
+
+    def test_step_one_reports_a_file_that_vanished_as_not_moved(self):
+        touch(self.desktop / "보고서.docx", age_minutes=90)
+        touch(self.desktop / "사진.png", age_minutes=90)
+        plan = core.build_plan(self.desktop, core.TidyRules(), now=time.time())
+        (self.desktop / "보고서.docx").unlink()
+        executor = core.TidyExecutor(plan)
+        self.assertEqual(executor.step_one(), (plan.moves[0], False))
+        self.assertEqual((executor.result.moved, executor.result.failed), (0, 0))
+        self.assertEqual(executor.peek(), plan.moves[1])
+
     def test_execution_never_overwrites_a_file_that_appeared_later(self):
         touch(self.desktop / "보고서.docx", text="원본", age_minutes=90)
         plan = core.build_plan(self.desktop, core.TidyRules(organize_by_kind=False),

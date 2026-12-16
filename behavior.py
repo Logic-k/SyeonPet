@@ -364,7 +364,7 @@ class BehaviorController(QObject):
                 and self.pet.sprites.has(state)
                 and not self.pet.reduced_motion and not self.sleeping
                 and not self.onboarding_active and not self.pet._dragging
-                and not self._fell and self.mode not in ("thinking", "drag", "fall"))
+                and not self._fell and self.mode not in ("thinking", "drag", "fall", "tidy"))
 
     def _on_petted(self, _line: str = "") -> None:
         """Lean into the stroking hand with a smile.
@@ -384,6 +384,36 @@ class BehaviorController(QObject):
             self.pet.set_state("idle")
         self.play_one_shot(state)
         return True
+
+    def begin_tidy(self) -> bool:
+        """Hand the pet to the tidy agent so she can walk from icon to icon.
+
+        Refused while the user drags her, during the tour or a fall, and in
+        reduced motion; the tidy run then simply moves the files in place.
+        """
+        if (self.onboarding_active or self._fell or self.pet._dragging
+                or self.pet.reduced_motion or self.mode in ("drag", "fall")):
+            return False
+        if self.mode == "tidy":
+            return True
+        self._interrupt_thinking()
+        self.reset_walk()
+        self._set_fully_asleep(False)
+        self._transition_to = None
+        self.mode = "tidy"
+        return True
+
+    def show_tidy_state(self, state: str) -> bool:
+        """Switch the pose during a tidy trip; only the tidy agent owns it."""
+        if self.mode != "tidy" or not self.pet.sprites.has(state):
+            return False
+        if self.pet.state != state:
+            self.pet.set_state(state)
+        return True
+
+    def end_tidy(self) -> None:
+        if self.mode == "tidy":
+            self.idle(reset_count=False)
 
     def run_action(self, name: str):
         table = {

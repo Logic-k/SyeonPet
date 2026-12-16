@@ -515,20 +515,22 @@ class TidyExecutor:
     def remaining(self) -> int:
         return max(0, len(self.plan.moves) - self._index)
 
-    def step(self, limit: int = 3) -> bool:
-        """Move up to *limit* files; returns True when the plan is finished."""
+    def peek(self) -> PlannedMove | None:
+        """The next planned file, without moving it."""
+        return None if self.done else self.plan.moves[self._index]
+
+    def step_one(self) -> tuple[PlannedMove, bool] | None:
+        """Move exactly the next planned file; returns (move, moved) or None at the end."""
+        if self.done:
+            return None
+        move = self.plan.moves[self._index]
+        self._index += 1
+        moved = False
         if not self.plan.desktop.is_dir():
             self._index = len(self.plan.moves)
-            return self._finish()
-        for _ in range(max(1, int(limit))):
-            if self.done:
-                break
-            move = self.plan.moves[self._index]
-            self._index += 1
+        elif move.source.is_file():
             destination = move.destination
             try:
-                if not move.source.is_file():
-                    continue
                 if destination.exists():
                     taken = {os.path.normcase(str(destination))}
                     destination = _shorten(move.source.name, destination.parent, taken)
@@ -540,6 +542,20 @@ class TidyExecutor:
                 self.failed.append((move.source, str(exc)))
             else:
                 self.moved.append((move.source, destination))
+                moved = True
+        if self.done:
+            self._finish()
+        return move, moved
+
+    def step(self, limit: int = 3) -> bool:
+        """Move up to *limit* files; returns True when the plan is finished."""
+        if not self.plan.desktop.is_dir():
+            self._index = len(self.plan.moves)
+            return self._finish()
+        for _ in range(max(1, int(limit))):
+            if self.done:
+                break
+            self.step_one()
         if self.done:
             return self._finish()
         return False

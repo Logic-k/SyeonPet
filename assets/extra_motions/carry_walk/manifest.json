@@ -1,0 +1,82 @@
+{
+  "characterId": "syeon",
+  "source": {
+    "sheet": "assets/sprite-sheet-alpha.png",
+    "row": "walk",
+    "frames": [
+      0,
+      2,
+      4,
+      6,
+      8,
+      10
+    ]
+  },
+  "method": "walk row frames with the painted paper folder bobbing with each step",
+  "animation": {
+    "cellWidth": 256,
+    "cellHeight": 256,
+    "columns": 6,
+    "rows": {
+      "carry_walk": {
+        "row": 0,
+        "frames": 6,
+        "durations_ms": [
+          110,
+          110,
+          110,
+          110,
+          110,
+          110
+        ],
+        "loop": true
+      }
+    }
+  },
+  "frame_layout": {
+    "sheetWidth": 1536,
+    "sheetHeight": 256,
+    "cellWidth": 256,
+    "cellHeight": 256,
+    "rows": {
+      "carry_walk": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 256,
+          "h": 256
+        },
+        {
+          "x": 256,
+          "y": 0,
+          "w": 256,
+          "h": 256
+        },
+        {
+          "x": 512,
+          "y": 0,
+          "w": 256,
+          "h": 256
+        },
+        {
+          "x": 768,
+          "y": 0,
+          "w": 256,
+          "h": 256
+        },
+        {
+          "x": 1024,
+          "y": 0,
+          "w": 256,
+          "h": 256
+        },
+        {
+          "x": 1280,
+          "y": 0,
+          "w": 256,
+          "h": 256
+        }
+      ]
+    }
+  }
+}

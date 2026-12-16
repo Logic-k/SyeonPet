@@ -525,7 +525,7 @@ def main() -> int:
             return
 
         def finish_quit():
-            tidy_agent.stop_watch()
+            tidy_agent.shutdown()  # journal files already carried, then stop watching
             try:
                 prepare_quit(update_checker, drafts, chat_panel, INSTALL_ROOT)
             except Exception:

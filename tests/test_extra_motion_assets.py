@@ -10,9 +10,11 @@ from tools.build_release import ASSETS
 
 
 class ExtraMotionAssetTests(unittest.TestCase):
-    def test_each_motion_is_packaged_nonempty_transparent_and_played_once(self):
+    def test_each_motion_is_packaged_nonempty_transparent_with_expected_loop(self):
         root = Path(__file__).resolve().parents[1]
-        for state in ("stretch", "bow", "nuzzle", "carry", "putin"):
+        loops = {"stretch": False, "bow": False, "nuzzle": False,
+                 "carry": False, "putin": False, "carry_walk": True}
+        for state, loop in loops.items():
             with self.subTest(state=state):
                 relative = f"assets/extra_motions/{state}"
                 for name in ("manifest.json", "sprite-sheet-alpha.png"):
@@ -23,7 +25,7 @@ class ExtraMotionAssetTests(unittest.TestCase):
                 animation = manifest["animation"]["rows"][state]
                 rects = manifest["frame_layout"]["rows"][state]
                 self.assertEqual(len(rects), 6)
-                self.assertFalse(animation["loop"])
+                self.assertEqual(animation["loop"], loop)
                 self.assertEqual(len(animation["durations_ms"]), len(rects))
                 self.assertTrue(all(100 <= ms <= 500 for ms in animation["durations_ms"]))
                 poses = set()

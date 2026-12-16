@@ -160,6 +160,68 @@ class ExtraMotionBehaviorTests(unittest.TestCase):
                 self.behavior._tick()
                 self.assertEqual((self.behavior.mode, self.pet.state), ("idle", "idle"))
 
+    def test_real_carry_walk_row_loops_and_carry_putin_stay_one_shot(self):
+        bank = SpriteBank(ASSETS)
+        self.assertTrue(bank.has("carry_walk"))
+        self.assertTrue(bank.states["carry_walk"]["loop"])
+        self.assertEqual(len(bank.states["carry_walk"]["frames"]), 6)
+        for name in ("carry", "putin"):
+            self.assertTrue(bank.has(name))
+            self.assertFalse(bank.states[name]["loop"])
+
+    def test_tidy_trip_takes_the_pet_over_and_gives_it_back_idle(self):
+        idle = self.pet.sprites.states["idle"]
+        self.pet.sprites.states["carry_walk"] = {
+            "frames": idle["frames"] * 3, "durations": [80] * 6, "loop": True}
+        for name in ("carry", "putin"):
+            self.pet.sprites.states[name] = {
+                "frames": idle["frames"] * 3, "durations": [100] * 6, "loop": False}
+        start, start_state = self.pet.pos(), self.pet.state
+        self.assertTrue(self.behavior.begin_tidy())
+        self.assertEqual(self.behavior.mode, "tidy")
+        self.assertTrue(self.behavior.show_tidy_state("carry_walk"))
+        self.assertEqual((self.behavior.mode, self.pet.state), ("tidy", "carry_walk"))
+        self.assertFalse(self.behavior.show_tidy_state("no-such-pose"))
+        # The pet moves with show_tidy_state alone; moving her elsewhere is not undone.
+        self.pet.move(start.x() + 120, start.y() - 80)
+        moved = self.pet.pos()
+        self.behavior.mode_until = 0
+        self.pet._advance_frame(5000)
+        self.behavior._tick()
+        self.assertEqual((self.behavior.mode, self.pet.state, self.pet.pos()),
+                         ("tidy", "carry_walk", moved))
+        self.assertGreater(self.pet.frame_idx, 0)  # looping walk plays while away
+        # Ordinary gestures never cut into the trip.
+        for name in ("stretch", "bow", "nuzzle", "carry", "putin"):
+            self.assertFalse(self.behavior.can_play_extra_motion(name))
+            self.assertFalse(self.behavior.play_extra_motion(name))
+        self.assertEqual((self.behavior.mode, self.pet.state), ("tidy", "carry_walk"))
+        self.behavior.end_tidy()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("idle", "idle"))
+        self.assertEqual(self.pet.pos(), moved)
+        self.assertTrue(self.behavior.can_play_extra_motion("carry"))
+
+    def test_tidy_trip_is_refused_while_dragged_or_in_reduced_motion(self):
+        self.assertTrue(self.behavior.begin_tidy())
+        self.behavior.end_tidy()
+        cases = (
+            lambda: setattr(self.pet, "_dragging", True),
+            lambda: self.pet.set_reduced_motion(True),
+            lambda: setattr(self.behavior, "onboarding_active", True),
+            lambda: setattr(self.behavior, "_fell", True),
+        )
+        for setup in cases:
+            with self.subTest(setup=setup):
+                self.pet._dragging = False
+                self.pet.set_reduced_motion(False)
+                self.behavior.onboarding_active = False
+                self.behavior._fell = False
+                self.behavior.idle()
+                setup()
+                before = (self.behavior.mode, self.pet.state)
+                self.assertFalse(self.behavior.begin_tidy())
+                self.assertEqual((self.behavior.mode, self.pet.state), before)
+
     def test_repeat_selection_restarts_the_gesture(self):
         self.behavior.play_extra_motion("bow")
         self.pet._advance_frame(500)

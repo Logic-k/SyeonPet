@@ -30,7 +30,7 @@ _MOTION_NAMES = {
     "jump": "점프하기", "dance": "춤추기", "liesleep": "누워 자기",
     "still": "엎드려 자기", "thinking": "고민하기",
     "stretch": "기지개", "bow": "꾸벅 인사", "nuzzle": "쓰다듬 받기",
-    "carry": "정리할 파일 나르기", "putin": "정리함에 담기",
+    "carry": "정리할 파일 나르기", "carry_walk": "파일 나르며 걷기", "putin": "정리함에 담기",
     "sleep_bridge": "연결 · 눕기", "wake_bridge": "연결 · 일어나기",
     "turn_bridge": "연결 · 옆으로 돌기", "turn_front": "연결 · 정면으로 돌기",
 }

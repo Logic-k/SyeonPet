@@ -1,12 +1,14 @@
-"""Build the desktop-tidy 'carry' and 'putin' motions from Syeon's idle frame.
+"""Build the desktop-tidy 'carry', 'carry_walk' and 'putin' motions.
 
-No new character art is drawn. Every body frame is idle frame 0 with whole
-pixel row shifts (the same method as the petting 'nuzzle' motion), so pixels,
-outfits and the feet line stay exact. On top of those frames a small paper
-folder and an open box are painted: Syeon holds the papers beside her, leans
-towards the box and puts them in.
+No new character art is drawn. The one-shot poses start from idle frame 0 and
+use whole pixel row shifts (the same method as the petting 'nuzzle' motion), so
+pixels, outfits and the feet line stay exact; 'carry_walk' loops six frames of
+the existing walk row so Syeon can walk from icon to icon while holding the
+papers. On top of those frames a small paper folder and an open box are
+painted: Syeon carries the papers beside her, leans towards the box and puts
+them in.
 
-Writes assets/extra_motions/{carry,putin}/{sprite-sheet-alpha.png,manifest.json}.
+Writes assets/extra_motions/{carry,carry_walk,putin}/{sprite-sheet-alpha.png,manifest.json}.
 Run with the embedded runtime:
     pythonw tools/build_tidy_motions.py
 """
@@ -63,7 +65,18 @@ PUTIN = (
     (4.0, 2, 0, -24, 54.0, 60),
     (1.0, 0, 0, 0, 0.0, 0),
 )
-CARRY_MS, PUTIN_MS = 150, 190
+#: walk-row frame index, folder bob in pixels, folder angle in degrees.
+CARRY_WALK = (
+    (0, 0, -6),
+    (2, -2, -8),
+    (4, -3, -9),
+    (6, -1, -7),
+    (8, -2, -5),
+    (10, 0, -4),
+)
+CARRY_MS, PUTIN_MS, CARRY_WALK_MS = 150, 190, 110
+#: Right edge of the idle frame's body; carry overlays sit relative to it.
+IDLE_RIGHT = 194
 
 
 def shear(frame: QImage, lean: float, dy: int = 0) -> QImage:
@@ -180,23 +193,33 @@ def putin_overlay(p: QPainter, lean: float, travel: float, angle: float, alpha: 
         draw_paper_in_box(p)
 
 
-def build(name: str, poses, durations_ms: int, source: QImage) -> dict:
-    frames = []
-    for pose in poses:
-        lean, dy = pose[0], pose[1]
-        image = shear(source, lean, dy)
-        painter = QPainter(image)
-        if name == "carry":
-            draw_box_back(painter)
-            carry_overlay(painter, lean, pose[2])
-            draw_box_front(painter)
-        else:
-            _, _dy, _bob, angle, travel, alpha = pose
-            draw_box_back(painter)
-            putin_overlay(painter, lean, travel, angle, alpha, dy)
-            draw_box_front(painter)
-        painter.end()
-        frames.append(image)
+def opaque_bounds(image: QImage) -> tuple[int, int, int, int]:
+    """(left, top, right, bottom) of the visible pixels; the atlas has slack."""
+    src = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    width, height, stride = src.width(), src.height(), src.bytesPerLine()
+    data = bytes(src.constBits())
+    left, top, right, bottom = width, height, -1, -1
+    for y in range(height):
+        row = data[y * stride:y * stride + width * 4]
+        alpha = row[3::4]
+        if not any(alpha):
+            continue
+        first = next(index for index, value in enumerate(alpha) if value)
+        last = width - 1 - next(index for index, value in enumerate(reversed(alpha)) if value)
+        left, right = min(left, first), max(right, last)
+        top, bottom = min(top, y), max(bottom, y)
+    if right < 0:
+        raise SystemExit("empty frame")
+    return left, top, right, bottom
+
+
+def carry_walk_overlay(p: QPainter, dx: float, bob: int, angle: float) -> None:
+    draw_page(p, 154 + dx, 176 + bob, angle - 4.0, 255)
+    draw_folder(p, 158 + dx, 194 + bob, angle)
+
+
+def _write(name: str, frames: list[QImage], durations_ms: list[int], *, loop: bool,
+           source: dict, method: str) -> dict:
     rects = [{"x": index * CELL, "y": 0, "w": CELL, "h": CELL} for index in range(len(frames))]
     folder = OUT / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -205,11 +228,11 @@ def build(name: str, poses, durations_ms: int, source: QImage) -> dict:
         raise SystemExit(f"could not write {sheet_path}")
     manifest = {
         "characterId": "syeon",
-        "source": {"sheet": "assets/sprite-sheet-alpha.png", "row": "idle", "frame": SOURCE_INDEX},
-        "method": "whole-pixel row shear about the feet line plus a painted paper folder and box",
+        "source": source,
+        "method": method,
         "animation": {"cellWidth": CELL, "cellHeight": CELL, "columns": len(frames), "rows": {
-            name: {"row": 0, "frames": len(frames), "durations_ms": [durations_ms] * len(frames),
-                   "loop": False}}},
+            name: {"row": 0, "frames": len(frames), "durations_ms": durations_ms,
+                   "loop": loop}}},
         "frame_layout": {"sheetWidth": CELL * len(frames), "sheetHeight": CELL, "cellWidth": CELL,
                          "cellHeight": CELL, "rows": {name: rects}},
     }
@@ -235,6 +258,45 @@ def build(name: str, poses, durations_ms: int, source: QImage) -> dict:
     return manifest
 
 
+def build(name: str, poses, durations_ms: int, source: QImage) -> dict:
+    frames = []
+    for pose in poses:
+        lean, dy = pose[0], pose[1]
+        image = shear(source, lean, dy)
+        painter = QPainter(image)
+        if name == "carry":
+            draw_box_back(painter)
+            carry_overlay(painter, lean, pose[2])
+            draw_box_front(painter)
+        else:
+            _, _dy, _bob, angle, travel, alpha = pose
+            draw_box_back(painter)
+            putin_overlay(painter, lean, travel, angle, alpha, dy)
+            draw_box_front(painter)
+        painter.end()
+        frames.append(image)
+    return _write(
+        name, frames, [durations_ms] * len(frames), loop=False,
+        source={"sheet": "assets/sprite-sheet-alpha.png", "row": "idle", "frame": SOURCE_INDEX},
+        method="whole-pixel row shear about the feet line plus a painted paper folder and box")
+
+
+def build_carry_walk(walk_frames: list[QImage]) -> dict:
+    frames = []
+    for index, bob, angle in CARRY_WALK:
+        image = walk_frames[index].copy()
+        right = opaque_bounds(image)[2]
+        painter = QPainter(image)
+        carry_walk_overlay(painter, right - IDLE_RIGHT, bob, angle)
+        painter.end()
+        frames.append(image)
+    return _write(
+        "carry_walk", frames, [CARRY_WALK_MS] * len(frames), loop=True,
+        source={"sheet": "assets/sprite-sheet-alpha.png", "row": "walk",
+                "frames": [pose[0] for pose in CARRY_WALK]},
+        method="walk row frames with the painted paper folder bobbing with each step")
+
+
 def strip(frames: list[QImage]) -> QImage:
     """Place frames side by side with an exact byte copy (no painter blending)."""
     width = CELL * len(frames)
@@ -251,11 +313,18 @@ def strip(frames: list[QImage]) -> QImage:
 def main() -> None:
     app = QApplication.instance() or QApplication([])  # noqa: F841 - QPixmap needs it
     manifest = json.loads((ASSETS / "manifest.json").read_text(encoding="utf-8"))
-    rect = manifest["frame_layout"]["rows"]["idle"][SOURCE_INDEX]
     atlas = QPixmap(str(ASSETS / "sprite-sheet-alpha.png"))
-    source = atlas.copy(rect["x"], rect["y"], rect["w"], rect["h"]).toImage()
+
+    def row(name: str) -> list[QImage]:
+        frames = []
+        for rect in manifest["frame_layout"]["rows"][name]:
+            frames.append(atlas.copy(rect["x"], rect["y"], rect["w"], rect["h"]).toImage())
+        return frames
+
+    source = row("idle")[SOURCE_INDEX]
     build("carry", CARRY, CARRY_MS, source)
     build("putin", PUTIN, PUTIN_MS, source)
+    build_carry_walk(row("walk"))
 
 
 if __name__ == "__main__":

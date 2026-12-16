@@ -1,53 +1,81 @@
-"""Syeon watches the desktop and tidies it while carrying the files away.
+"""Syeon watches the desktop and tidies it by carrying files one by one.
 
-The agent owns the schedule, the user's rules and the short animation:
-carry the papers (``carry``), move the real files in small batches, put them
-into the tidy folder (``putin``), then tell the app what happened. File work is
-delegated to :mod:`syeonpet.tidy.core`, so nothing here touches paths directly.
+The agent owns the schedule, the user's rules and Syeon's tidy trip: she walks
+to one desktop icon (``carry_walk``), picks the file up (``carry``), walks to
+the tidy folder icon, puts it in (``putin``) and only then goes for the next
+file; afterwards she walks back to where she was. File work is delegated to
+:mod:`syeonpet.tidy.core` and the icon spots come from :mod:`syeonpet.tidy.icons`,
+so nothing here touches paths or window handles directly.
 """
 from __future__ import annotations
 
 import json
+import math
 import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from syeonpet.tidy import core
+from syeonpet.tidy import core, icons
 from syeonpet.tidy.core import TidyExecutor, TidyPlan, TidyRules
 
-#: How often the animation state machine looks at the pet.
-POLL_MS = 50
+#: How often the tidy trip advances the walk and checks the pet (60 Hz).
+POLL_MS = 16
 #: How often the desktop is re-checked while nothing is happening.
 CHECK_SECONDS = 120
 #: Give up waiting for a gesture after these, and finish the run anyway.
-CARRY_TIMEOUT = 3.5
+CARRY_TIMEOUT = 2.5
 PUTIN_TIMEOUT = 4.0
+#: Walking pace between desktop icons (logical px/s) and the shortest leg.
+TRAVEL_SPEED = 620.0
+MIN_TRAVEL_SECONDS = 0.3
 #: No automatic pass right after launch; the user may still be working.
 WARMUP_SECONDS = 300
 
 
-def _bool(value, default: bool) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        lowered = value.strip().casefold()
-        if lowered in ("1", "true", "yes", "on"):
-            return True
-        if lowered in ("0", "false", "no", "off"):
-            return False
-    return default
+def _qt_screens() -> list[tuple[str, int, int, int, int]]:
+    from PySide6.QtGui import QGuiApplication
+    screens = []
+    for screen in QGuiApplication.screens():
+        geometry = screen.geometry()
+        screens.append((screen.name(), geometry.x(), geometry.y(),
+                        geometry.width(), geometry.height()))
+    return screens
+
+
+class DesktopIconMap:
+    """Desktop icon foot points in the pet's logical screen coordinates."""
+
+    def __init__(self, reader=None, monitors=None, screens=None):
+        self._reader = reader or icons.desktop_icons
+        self._monitors = monitors or icons.physical_monitors
+        self._screens = screens or _qt_screens
+
+    def points(self) -> dict[str, tuple[int, int]]:
+        try:
+            spots = self._reader()
+            if not spots:
+                return {}
+            monitors = self._monitors()
+            screens = self._screens()
+        except Exception:  # noqa: BLE001 - a missing icon map only skips the walk
+            return {}
+        result: dict[str, tuple[int, int]] = {}
+        for spot in spots:
+            x, y = icons.to_logical(spot.stand_x, spot.stand_y, monitors, screens)
+            result[spot.name] = (x, y)
+        return result
 
 
 class TidyAgent(QObject):
-    """Schedule, rules and carry/putin choreography for desktop tidying."""
+    """Schedule, rules and the icon-to-icon carry trip for desktop tidying."""
 
     changed = Signal()
     finished = Signal(object)  # core.RunResult
 
     def __init__(self, pet, behavior, bubble, config: dict | None = None, *,
                  settings=None, desktop: Path | None = None, parent=None,
-                 clock=time.monotonic, wall_clock=time.time):
+                 clock=time.monotonic, wall_clock=time.time, locator=None):
         super().__init__(parent)
         self.pet = pet
         self.behavior = behavior
@@ -57,6 +85,7 @@ class TidyAgent(QObject):
         self._desktop = Path(desktop) if desktop is not None else None
         self._clock = clock
         self._wall = wall_clock
+        self._locator = locator if locator is not None else DesktopIconMap()
         self._started = clock()
         self._rules: TidyRules | None = None
         self._window = None
@@ -67,6 +96,10 @@ class TidyAgent(QObject):
         self._phase_started = 0.0
         self._next_check = 0.0
         self._callback = None
+        self._animated = False
+        self._origin: tuple[int, int] | None = None
+        self._origin_facing = None
+        self._travel: dict | None = None
 
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_MS)
@@ -163,7 +196,15 @@ class TidyAgent(QObject):
         self._callback = callback
         self._auto = auto
         self._phase_started = self._clock()
-        self._phase = "carry" if self._animate("carry") else "moving"
+        self._travel = None
+        self._origin = self._pet_pos()
+        self._origin_facing = getattr(self.pet, "facing_left", None)
+        self._animated = self._begin_tidy()
+        if self._animated:
+            self._show_folder_icon()
+            self._enter("to_source")
+        else:
+            self._phase = "moving"
         if not self._auto:
             self._remember_manual()
         self._timer.start()
@@ -179,44 +220,234 @@ class TidyAgent(QObject):
     def cancel(self) -> None:
         if self._executor is not None:
             self._executor.cancel()
+        if self._animated:
+            origin = self._origin
+            if origin is not None and self._pet_pos() != origin:
+                self._move_pet(*origin)
+            self._animated = False
+            self._end_tidy()
         self._finish_run()
 
-    def _animate(self, state: str) -> bool:
+    # --- tidy trip -----------------------------------------------------------
+    def _begin_tidy(self) -> bool:
         if self.behavior is None or self.pet is None:
             return False
         try:
-            return bool(self.behavior.play_extra_motion(state))
+            return bool(self.behavior.begin_tidy())
         except (AttributeError, RuntimeError):
             return False
+
+    def _end_tidy(self) -> None:
+        if self.behavior is None:
+            return
+        try:
+            self.behavior.end_tidy()
+        except (AttributeError, RuntimeError):
+            pass
+
+    def _show(self, state: str) -> bool:
+        if self.behavior is None:
+            return False
+        try:
+            return bool(self.behavior.show_tidy_state(state))
+        except (AttributeError, RuntimeError):
+            return False
+
+    def _show_folder_icon(self) -> None:
+        """Create the tidy folder up front so its desktop icon is there to walk to."""
+        root = self.tidy_root()
+        if root is None:
+            return
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+
+    def _enter(self, phase: str) -> None:
+        self._phase = phase
+        self._phase_started = self._clock()
+        if phase == "to_source":
+            self._prepare_source()
+        elif phase == "pickup":
+            self._show("carry")
+        elif phase == "to_folder":
+            target = self._icon_target(self.rules.folder_name)
+            window_target = None if target is None else self._window_target_for(target)
+            if window_target is None or not self._start_travel(window_target):
+                self._enter("putin")
+        elif phase == "putin":
+            self._show("putin")
+        elif phase == "return":
+            self._start_return()
+
+    def _prepare_source(self) -> None:
+        executor = self._executor
+        if executor is None:
+            self._enter("return")
+            return
+        while executor.peek() is not None and not executor.peek().source.is_file():
+            executor.step_one()
+        move = executor.peek()
+        if move is None:
+            self._enter("return")
+            return
+        target = self._icon_target(move.name)
+        window_target = None if target is None else self._window_target_for(target)
+        if window_target is None or not self._start_travel(window_target):
+            self._enter("pickup")
+
+    def _start_return(self) -> None:
+        origin = self._origin
+        if origin is None or self._pet_pos() == origin:
+            self._enter("done")
+            return
+        if not self._start_travel(origin, ("walk",)):
+            self._move_pet(*origin)
+            self._enter("done")
+
+    def _poll_trip(self) -> None:
+        if self._phase == "to_source":
+            if self._travel is not None and self._advance_travel():
+                self._enter("pickup")
+        elif self._phase == "pickup":
+            if self._gesture_over("carry", self._clock() - self._phase_started, CARRY_TIMEOUT):
+                executor = self._executor
+                outcome = executor.step_one() if executor is not None else None
+                self._enter("to_folder" if outcome is not None and outcome[1] else "to_source")
+        elif self._phase == "to_folder":
+            if self._travel is not None and self._advance_travel():
+                self._enter("putin")
+        elif self._phase == "putin":
+            if self._gesture_over("putin", self._clock() - self._phase_started, PUTIN_TIMEOUT):
+                self._enter("to_source")
+        elif self._phase == "return":
+            if self._travel is not None and self._advance_travel():
+                self._enter("done")
+
+    def _icon_target(self, filename: str) -> tuple[int, int] | None:
+        try:
+            points = self._locator.points()
+        except Exception:  # noqa: BLE001 - fall back to tidying in place
+            return None
+        return icons.match_icon(points, filename)
+
+    def _window_target_for(self, feet: tuple[int, int]) -> tuple[int, int] | None:
+        anchor = self._feet_anchor()
+        pos = self._pet_pos()
+        if anchor is None or pos is None:
+            return None
+        return round(pos[0] + feet[0] - anchor[0]), round(pos[1] + feet[1] - anchor[1])
+
+    def _start_travel(self, window_target: tuple[int, int],
+                      states: tuple[str, ...] = ("carry_walk", "walk")) -> bool:
+        pos = self._pet_pos()
+        if self.pet is None or pos is None:
+            return False
+        dx, dy = window_target[0] - pos[0], window_target[1] - pos[1]
+        distance = math.hypot(dx, dy)
+        if distance < 4:
+            return False
+        chosen = next((state for state in states if self._show(state)), None)
+        if chosen is None:
+            return False
+        if dx:
+            try:
+                self.pet.facing_left = dx < 0
+            except (AttributeError, RuntimeError):
+                pass
+        self._travel = {
+            "x0": pos[0], "y0": pos[1], "dx": dx, "dy": dy,
+            "start": self._clock(),
+            "duration": max(MIN_TRAVEL_SECONDS, distance / TRAVEL_SPEED),
+        }
+        return True
+
+    def _advance_travel(self) -> bool:
+        travel = self._travel
+        if travel is None:
+            return True
+        fraction = 1.0 if travel["duration"] <= 0 else min(
+            1.0, (self._clock() - travel["start"]) / travel["duration"])
+        eased = fraction * fraction * (3.0 - 2.0 * fraction)
+        target = (round(travel["x0"] + travel["dx"] * eased),
+                  round(travel["y0"] + travel["dy"] * eased))
+        if self._pet_pos() != target:
+            self._move_pet(*target)
+        if fraction >= 1.0:
+            self._travel = None
+            return True
+        return False
+
+    def _pet_pos(self) -> tuple[int, int] | None:
+        pet = self.pet
+        if pet is None:
+            return None
+        try:
+            return int(pet.x()), int(pet.y())
+        except (AttributeError, TypeError, RuntimeError):
+            return None
+
+    def _feet_anchor(self) -> tuple[int, int] | None:
+        pet = self.pet
+        if pet is None:
+            return None
+        try:
+            rect = pet.sprite_rect_global()
+            return rect.x() + rect.width() // 2, rect.y() + rect.height()
+        except (AttributeError, TypeError, RuntimeError):
+            pos = self._pet_pos()
+            if pos is None:
+                return None
+            try:
+                return pos[0] + pet.width() // 2, pos[1] + pet.height()
+            except (AttributeError, TypeError, RuntimeError):
+                return None
+
+    def _move_pet(self, x: int, y: int) -> None:
+        try:
+            self.pet.move(int(x), int(y))
+        except (AttributeError, RuntimeError):
+            pass
 
     def _poll(self) -> None:
         if self._phase == "idle":
             self._timer.stop()
             return
-        elapsed = self._clock() - self._phase_started
-        if self._phase == "carry":
-            if self._gesture_over("carry", elapsed, CARRY_TIMEOUT):
-                self._phase, self._phase_started = "moving", self._clock()
+        if self._animated and self._interrupted():
+            self._abort()
+            return
         if self._phase == "moving":
-            done = self._executor.step(3) if self._executor is not None else True
-            if done:
-                result = self._executor.result if self._executor is not None else None
-                moved = bool(result and result.moved)
-                if moved and self._animate("putin"):
-                    self._phase, self._phase_started = "putin", self._clock()
-                else:
-                    self._phase = "done"
-        if self._phase == "putin":
-            if self._gesture_over("putin", self._clock() - self._phase_started, PUTIN_TIMEOUT):
-                self._phase = "done"
+            if self._executor is None or self._executor.step(3):
+                self._enter("done")
+        elif self._animated:
+            self._poll_trip()
         if self._phase == "done":
             self._finish_run()
+
+    def _interrupted(self) -> bool:
+        pet, behavior = self.pet, self.behavior
+        if pet is None or behavior is None:
+            return True
+        if getattr(pet, "_dragging", False):
+            return True
+        if getattr(behavior, "onboarding_active", False):
+            return True
+        return getattr(behavior, "mode", None) != "tidy"
+
+    def _abort(self) -> None:
+        """The user (or the tour) took the pet back mid-trip: stop quietly."""
+        if self._executor is not None:
+            self._executor.cancel()
+        self._animated = False
+        self._travel = None
+        self._origin_facing = None
+        self._finish_run()
 
     def _gesture_over(self, state: str, elapsed: float, timeout: float) -> bool:
         if elapsed >= timeout:
             return True
         pet = self.pet
-        if pet is None:
+        if pet is None or getattr(pet, "reduced_motion", False):
             return True
         if getattr(pet, "state", None) != state:
             return True
@@ -226,10 +457,20 @@ class TidyAgent(QObject):
         was_running = self._phase != "idle"
         result = self._executor.result if self._executor is not None else None
         self._timer.stop()
+        self._travel = None
         self._phase = "idle"
         self._plan = None
         self._executor = None
+        self._origin = None
+        self._animated = False
         callback, self._callback = self._callback, None
+        facing, self._origin_facing = self._origin_facing, None
+        if facing is not None and self.pet is not None:
+            try:
+                self.pet.facing_left = facing
+            except (AttributeError, RuntimeError):
+                pass
+        self._end_tidy()
         self.changed.emit()
         if not was_running:
             return
@@ -244,6 +485,19 @@ class TidyAgent(QObject):
 
     def stop_watch(self) -> None:
         self._watch.stop()
+
+    def shutdown(self) -> None:
+        """Stop on app quit without signals: journal the files already moved."""
+        if self._executor is not None:
+            self._executor.cancel()
+        self._timer.stop()
+        self._watch.stop()
+        self._travel = None
+        self._phase = "idle"
+        self._plan = None
+        self._executor = None
+        self._callback = None
+        self._animated = False
 
     def maybe_auto(self) -> bool:
         """One quiet check: tidy only when the desktop is genuinely messy."""
