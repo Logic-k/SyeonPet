@@ -145,6 +145,21 @@ class ExtraMotionBehaviorTests(unittest.TestCase):
                 self.assertEqual((self.behavior.mode, self.pet.state), ("idle", "idle"))
                 self.assertEqual(self.pet.pos(), start)
 
+    def test_tidy_carry_and_putin_are_extra_motions(self):
+        idle = self.pet.sprites.states["idle"]
+        for name in ("carry", "putin"):
+            self.pet.sprites.states[name] = {
+                "frames": idle["frames"] * 3,
+                "durations": [100, 120, 140, 160, 180, 200], "loop": False}
+        for name in ("carry", "putin"):
+            with self.subTest(name=name):
+                self.assertTrue(self.behavior.can_play_extra_motion(name))
+                self.assertTrue(self.behavior.play_extra_motion(name))
+                self.assertEqual((self.behavior.mode, self.pet.state), ("oneshot:idle", name))
+                self.pet._advance_frame(900)
+                self.behavior._tick()
+                self.assertEqual((self.behavior.mode, self.pet.state), ("idle", "idle"))
+
     def test_repeat_selection_restarts_the_gesture(self):
         self.behavior.play_extra_motion("bow")
         self.pet._advance_frame(500)

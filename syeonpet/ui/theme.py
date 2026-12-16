@@ -253,6 +253,17 @@ def _close(p: QPainter) -> None:
     p.drawLine(QPointF(17.5, 6.5), QPointF(6.5, 17.5))
 
 
+def _folder(p: QPainter) -> None:
+    path = QPainterPath(QPointF(3.5, 18.5))
+    path.lineTo(3.5, 6.5)
+    path.lineTo(9.5, 6.5)
+    path.lineTo(11.5, 9)
+    path.lineTo(20.5, 9)
+    path.lineTo(20.5, 18.5)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
 _ICONS = {
     "help": _sparkle,          # 도움받기
     "search": _search,         # 파일찾기
@@ -260,6 +271,7 @@ _ICONS = {
     "timer": _timer,           # 타이머 / 집중
     "hanger": _hanger,         # 옷장
     "music": _music,           # 재롱
+    "folder": _folder,         # 바탕화면 정리
     "settings": _settings,     # 설정
     "play": _play,             # 움직임 켜기
     "cup": _cup,               # 휴식

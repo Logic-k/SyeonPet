@@ -48,6 +48,7 @@ from onboarding import OnboardingTour
 from pet import ASSETS, PetWidget, SpriteBank
 from syeonpet.pet.companion_care import AMBIENT_INTERVAL_MINUTES, AmbientChatClock, OfficeCareScheduler
 from syeonpet.pet.quick_bar import QuickActionBar, format_badge_text
+from syeonpet.tidy.agent import TidyAgent
 from syeonpet.ui.pet_menu import (
     add_focus_timer_menu,
     build_motion_menu,
@@ -107,6 +108,15 @@ def show_petting_line(bubble, speech_enabled, tour_active, line):
     """
     if speech_enabled and not tour_active:
         bubble.show_temporary(line, 3500)
+
+
+def speak_tidy_result(bubble, speech_enabled, tour_active, result) -> bool:
+    """One quiet line after tidying, never over the tour or an open bubble."""
+    moved = getattr(result, "moved", 0) if result is not None else 0
+    if not moved or not speech_enabled or tour_active or not bubble.isHidden():
+        return False
+    bubble.show_temporary(f"바탕화면 파일 {moved}개를 정리함에 담았어요 🌱", 3800)
+    return True
 
 
 def show_companion_message(behavior, bubble, speech_enabled, text):
@@ -326,6 +336,8 @@ def main() -> int:
     tour = OnboardingTour(pet, behavior, bubble, cfg.get("onboarding_steps", []))
     chat_panel = ChatPanel(pet, behavior, cfg)
     wardrobe_window = WardrobeWindow(pet)
+    tidy_agent = TidyAgent(pet, behavior, bubble, config=cfg.get("tidy") or {},
+                           settings=QSettings("SyeonPet", "DesktopTidy"))
     drafts = RestartDrafts(INSTALL_ROOT)
     try:
         restore_visible = drafts.restore(chat_panel)
@@ -378,6 +390,8 @@ def main() -> int:
         chat_panel.work_widget.task_feedback.connect(
             lambda outcome: task_feedback(behavior, bubble, ambient_state["on"], outcome))
     pet.petted.connect(lambda line: show_petting_line(bubble, ambient_state["on"], tour.active, line))
+    tidy_agent.finished.connect(
+        lambda result: speak_tidy_result(bubble, ambient_state["on"], tour.active, result))
     chat_panel.companion_praise.connect(lambda msg: (behavior.play_one_shot("celebrate"), bubble.show_temporary(msg, 3500) if ambient_state["on"] else None))
     behavior.hub_requested.connect(lambda: chat_panel.show_section_near_pet("work"))
 
@@ -463,6 +477,8 @@ def main() -> int:
     build_timer_menu(timer_menu, focus_timer)
     act_wardrobe = menu.addAction(line_icon("hanger"), "션이 옷장")
     act_wardrobe.triggered.connect(wardrobe_window.show_near_pet)
+    act_tidy = menu.addAction(line_icon("folder"), "바탕화면 정리")
+    act_tidy.triggered.connect(lambda: tidy_agent.window().show_near_pet())
     motion_menu = menu.addMenu(line_icon("music"), "재롱 · 휴식")
     motion_actions = build_motion_menu(motion_menu, behavior, tour)
 
@@ -509,6 +525,7 @@ def main() -> int:
             return
 
         def finish_quit():
+            tidy_agent.stop_watch()
             try:
                 prepare_quit(update_checker, drafts, chat_panel, INSTALL_ROOT)
             except Exception:
@@ -567,6 +584,7 @@ def main() -> int:
     tray.setContextMenu(menu)
     bind_pet_menu(pet, menu)
     tray.show()
+    tidy_agent.start_watch()
 
     QTimer.singleShot(2500, lambda: update_checker.check(manual=False))
     if _restore_error:

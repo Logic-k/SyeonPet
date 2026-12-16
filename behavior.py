@@ -360,7 +360,8 @@ class BehaviorController(QObject):
         self.pet.set_state(state)
 
     def can_play_extra_motion(self, state: str) -> bool:
-        return (state in ("stretch", "bow", "nuzzle") and self.pet.sprites.has(state)
+        return (state in ("stretch", "bow", "nuzzle", "carry", "putin")
+                and self.pet.sprites.has(state)
                 and not self.pet.reduced_motion and not self.sleeping
                 and not self.onboarding_active and not self.pet._dragging
                 and not self._fell and self.mode not in ("thinking", "drag", "fall"))

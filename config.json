@@ -41,6 +41,20 @@
       "지친 하루 끝, 오늘 저녁엔 푹 쉬면서 맛있는 것 드세요 🛋️"
     ]
   },
+  "tidy": {
+    "folder_name": "션 정리함",
+    "auto_enabled": true,
+    "clutter_threshold": 12,
+    "auto_every_minutes": 60,
+    "max_auto_files": 8,
+    "auto_min_age_minutes": 20,
+    "manual_min_age_minutes": 2,
+    "keep_shortcuts": true,
+    "organize_by_kind": true,
+    "exclude_names": [],
+    "exclude_globs": [],
+    "exclude_extensions": []
+  },
   "onboarding_steps": [
     {
       "title": "반가워요! 션이에요 🌱",
@@ -54,7 +68,7 @@
     },
     {
       "title": "할 일 · 집중 타이머 · 옷장 ✨",
-      "text": "가방 속 할 일 체크리스트와 집중 타이머, 귀여운 모자와 악세사리가 있는 옷장도 준비되어 있어요!",
+      "text": "가방 속 할 일 체크리스트와 집중 타이머, 귀여운 모자와 악세사리가 있는 옷장도 준비되어 있어요! 바탕화면이 어질러지면 션이 파일을 정리함에 담아 드려요.",
       "anchor": "center"
     }
   ],
