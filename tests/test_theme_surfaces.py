@@ -59,6 +59,14 @@ class ThemeModuleTests(unittest.TestCase):
         finally:
             self.app.setStyleSheet(before)
 
+    def test_wardrobe_sheet_uses_theme_tokens_after_palette_extension(self):
+        sheet = theme.qss_wardrobe()
+        self.assertIn("QLabel#wardrobeTitle", sheet)
+        self.assertIn("QPushButton#wardrobeChip:checked", sheet)
+        self.assertIn(theme.css("accent_soft"), sheet)
+        self.assertIn(theme.css("field"), sheet)
+        self.assertIn(theme.css("line_strong"), sheet)
+
     def test_surfaces_hold_no_hardcoded_colours(self):
         colour = re.compile(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|QColor\(\s*\d|Qt\.GlobalColor\.(?!transparent)")
         for path in ("bubble.py", "syeonpet/pet/quick_bar.py", "syeonpet/ui/pet_menu.py"):

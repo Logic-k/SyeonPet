@@ -300,7 +300,7 @@ class FileFinderWidget(QWidget):
 
         # Header Title
         title_box = QVBoxLayout()
-        title_box.addWidget(QLabel("📂 션이 파일 탐정 · 폴더 지옥 탈출"))
+        title_box.addWidget(QLabel("션이 파일 탐정 · 폴더 지옥 탈출"))
         sub = QLabel("파일 이름이 기억나지 않아도 괜찮아요! '어제 카톡 엑셀', 'ㅇㅅㅇㄴ', 문서 안의 단어로 찾아보세요.")
         sub.setProperty("role", "muted")
         sub.setStyleSheet("font-size: 12px;")
@@ -375,7 +375,7 @@ class FileFinderWidget(QWidget):
 
         # Results area
         hdr_row = QHBoxLayout()
-        self.section_title = QLabel("🕒 최근 수정·다운로드한 문서")
+        self.section_title = QLabel("최근 수정·다운로드한 문서")
         self.section_title.setStyleSheet("font-size: 13px; font-weight: bold;")
         hdr_row.addWidget(self.section_title)
         self.status_lbl = QLabel("📂 문서를 확인하고 있어요...")

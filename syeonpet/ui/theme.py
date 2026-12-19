@@ -645,6 +645,43 @@ def qss_controls(*scopes: str) -> str:
     ))
 
 
+def qss_wardrobe() -> str:
+    """Style the wardrobe studio: calm cards, a large stage and chip filters.
+
+    The card tiles themselves are painted by ``wardrobe.OutfitCard`` so the
+    selected outline and thumbnail framing stay crisp at any display scale.
+    """
+    return (
+        "QLabel#wardrobeTitle { font-size: 19pt; font-weight: bold; color: "
+        + css("ink") + "; }"
+        "QLabel#wardrobeSubtitle { color: " + css("muted") + "; }"
+        "QLabel#wardrobeBadge { background-color: " + css("accent_soft")
+        + "; color: " + css("accent_ink") + "; border: 1px solid " + css("accent_soft")
+        + "; border-radius: 11px; padding: 3px 10px; font-weight: bold; }"
+        "QFrame#wardrobeHero, QFrame#wardrobeMotion, QFrame#wardrobePack {"
+        " background-color: " + css("field") + "; border: 1px solid " + css("line")
+        + "; border-radius: 12px; }"
+        "QLabel#wardrobePreview { background-color: " + css("accent_soft")
+        + "; border: 1px solid " + css("line") + "; border-radius: 12px; padding: 4px; }"
+        "QLabel#wardrobeLookName { font-size: 16pt; font-weight: bold; color: "
+        + css("ink") + "; }"
+        "QLabel#wardrobeLookDescription { color: " + css("muted") + "; }"
+        "QLabel#wardrobeEyebrow { color: " + css("accent_ink")
+        + "; font-size: 9pt; font-weight: bold; }"
+        "QLabel#wardrobeSectionTitle { font-size: 13pt; font-weight: bold; color: "
+        + css("ink") + "; }"
+        "QLabel#wardrobeHint, QLabel#wardrobeCount { color: " + css("muted")
+        + "; font-size: 9pt; }"
+        "QPushButton#wardrobeChip { color: " + css("ink") + "; background-color: "
+        + css("field") + "; border: 1px solid " + css("line_strong")
+        + "; border-radius: 13px; padding: 3px 12px; min-height: 20px; }"
+        "QPushButton#wardrobeChip:hover { background-color: " + css("hover") + "; }"
+        "QPushButton#wardrobeChip:focus { border-color: " + css("accent") + "; }"
+        "QPushButton#wardrobeChip:checked { background-color: " + css("accent_soft")
+        + "; color: " + css("accent_ink") + "; border-color: " + css("accent") + "; }"
+    )
+
+
 def qss_window(selector: str, font: str | None = None) -> str:
     """Whole style sheet for one tool window or hub section.
 

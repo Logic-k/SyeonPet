@@ -5,11 +5,11 @@ import re
 from collections import OrderedDict
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QSettings, QSignalBlocker, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen, QPixmap, QPolygonF, QTransform
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFormLayout,
-                               QHBoxLayout, QLabel, QPushButton, QRadioButton, QScrollArea,
-                               QSizePolicy, QSlider, QVBoxLayout, QWidget)
+from PySide6.QtCore import QPoint, QPointF, QRect, QSettings, QSignalBlocker, QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen, QPixmap, QPolygonF, QTransform
+from PySide6.QtWidgets import (QAbstractButton, QBoxLayout, QButtonGroup, QCheckBox, QComboBox,
+                               QFileDialog, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton,
+                               QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
 from syeonpet.ui import theme
 from wardrobe_presets import PRESETS, decorate_preset, find_green_leaf_bounds
@@ -139,19 +139,248 @@ def decorate_frame(frame: QPixmap, choice: str) -> QPixmap:
     return result
 
 
+#: Collection filters, in the order they appear above the outfit cards.
+_GROUPS = (
+    ("all", "전체"),
+    ("base", "기본"),
+    ("head", "머리"),
+    ("neck", "목도리"),
+    ("body", "의상"),
+)
+_OUTFIT_GROUP = {
+    "original": "base",
+    "bow": "head", "star": "head", "cap": "head", "beret": "head",
+    "sunhat": "head", "ribbon_hat": "head",
+    "scarf_blue": "neck", "scarf_pink": "neck", "scarf_lavender": "neck",
+    "cardigan": "body", "cardigan_mint": "body", "apron": "body",
+    "sailor": "body", "cape_cozy": "body",
+}
+# Keep related looks together so the collection reads as a wardrobe, not a list.
+_DISPLAY_ORDER = (
+    "original", "bow", "star", "cap", "beret", "sunhat", "ribbon_hat",
+    "scarf_blue", "scarf_pink", "scarf_lavender",
+    "cardigan", "cardigan_mint", "apron", "sailor", "cape_cozy",
+)
+PREVIEW_SIZE = 170
+_CARD_SIZE = QSize(108, 136)
+_THUMB_CACHE = OrderedDict()
+
+
+def _outfit_thumbnail(pet, choice: str) -> QPixmap:
+    """Small, real dressed frame for an outfit card (cached, never mutates)."""
+    base = ((pet.sprites.states.get("idle") or {}).get("frames") or [None])[0]
+    if base is None or base.isNull():
+        return QPixmap()
+    key = (base.cacheKey(), choice)
+    if key in _THUMB_CACHE:
+        _THUMB_CACHE.move_to_end(key)
+        return _THUMB_CACHE[key]
+    dressed = decorate_frame(base, choice)
+    thumb = dressed.scaled(70, 70, Qt.AspectRatioMode.KeepAspectRatio,
+                           Qt.TransformationMode.SmoothTransformation)
+    _THUMB_CACHE[key] = thumb
+    if len(_THUMB_CACHE) > 96:
+        _THUMB_CACHE.popitem(last=False)
+    return thumb
+
+
+class _FlowLayout(QLayout):
+    """Qt's wrapping flow layout; cards and filter chips reflow with width."""
+
+    def __init__(self, parent=None, h_spacing=8, v_spacing=8):
+        super().__init__(parent)
+        self._items = []
+        self._h, self._v = h_spacing, v_spacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index):
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._do_layout(QRect(0, 0, width, 0), True)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._do_layout(rect, False)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self._items:
+            widget = item.widget()
+            if widget is not None and not widget.isHidden():
+                size = size.expandedTo(item.sizeHint())
+        margins = self.contentsMargins()
+        return size + QSize(margins.left() + margins.right(),
+                            margins.top() + margins.bottom())
+
+    def _do_layout(self, rect, test_only):
+        margins = self.contentsMargins()
+        area = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom())
+        x, y, line_height = area.x(), area.y(), 0
+        for item in self._items:
+            widget = item.widget()
+            if widget is not None and widget.isHidden():
+                continue
+            hint = item.sizeHint()
+            next_x = x + hint.width() + self._h
+            if next_x - self._h > area.right() + 1 and line_height > 0:
+                x, y = area.x(), y + line_height + self._v
+                next_x = x + hint.width() + self._h
+                line_height = 0
+            if not test_only:
+                item.setGeometry(QRect(QPoint(x, y), hint))
+            x = next_x
+            line_height = max(line_height, hint.height())
+        return y + line_height - area.y()
+
+
+_ARROW_KEYS = (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down)
+
+
+class FilterChip(QPushButton):
+    """Category chip with arrow-key navigation inside its exclusive group."""
+
+    def __init__(self, text, group_key, parent=None):
+        super().__init__(text, parent)
+        self.group_key = group_key
+        self.navigate = None
+
+    def keyPressEvent(self, event):
+        if event.key() in _ARROW_KEYS and self.navigate is not None:
+            if self.navigate(self.group_key, event.key()):
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+
+class OutfitCard(QAbstractButton):
+    """A large, keyboard-focusable wardrobe tile with a real dressed thumbnail."""
+
+    def __init__(self, choice, title, category, description, thumbnail, parent=None):
+        super().__init__(parent)
+        self.choice = choice
+        self.navigate = None
+        self._title = title
+        self._category = category
+        self._thumbnail = thumbnail
+        self.setCheckable(True)
+        self.setAutoExclusive(False)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setAccessibleName(title + " 입기")
+        self.setAccessibleDescription(description)
+        self.setToolTip(f"{title} · {category}\n{description}")
+
+    def keyPressEvent(self, event):
+        if event.key() in _ARROW_KEYS and self.navigate is not None:
+            if self.navigate(self.choice, event.key()):
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+    def sizeHint(self):
+        return _CARD_SIZE
+
+    def minimumSizeHint(self):
+        return _CARD_SIZE
+
+    def set_thumbnail(self, thumbnail):
+        self._thumbnail = thumbnail
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = self.rect().adjusted(1, 1, -2, -2)
+        hovered = self.underMouse()
+        if self.isChecked():
+            background = theme.qcolor("accent_soft")
+            border = QPen(theme.qcolor("accent"), 1.5)
+        elif hovered:
+            background = theme.qcolor("hover")
+            border = QPen(theme.qcolor("line_strong"), 1.0)
+        else:
+            background = theme.qcolor("field")
+            border = QPen(theme.qcolor("line"), 1.0)
+        if self.isDown():
+            background = theme.qcolor("pressed")
+        painter.setPen(border)
+        painter.setBrush(background)
+        painter.drawRoundedRect(rect, 10, 10)
+
+        # Thumbnail frame
+        thumb_rect = QRect(0, 0, 70, 70)
+        thumb_rect.moveCenter(QPoint(rect.center().x(), rect.top() + 39))
+        painter.setPen(QPen(theme.qcolor("line"), 1.0))
+        painter.setBrush(theme.qcolor("paper"))
+        painter.drawRoundedRect(thumb_rect.adjusted(-2, -2, 2, 2), 8, 8)
+        if not self._thumbnail.isNull():
+            painter.drawPixmap(thumb_rect.topLeft(), self._thumbnail)
+
+        # Category and title
+        painter.setFont(QFont(self.font().family(), 8))
+        painter.setPen(theme.qcolor("muted"))
+        category_rect = QRect(4, rect.top() + 78, rect.width() - 8, 14)
+        painter.drawText(category_rect, int(Qt.AlignmentFlag.AlignCenter), self._category)
+        painter.setFont(QFont(self.font().family(), 9, QFont.Weight.DemiBold))
+        painter.setPen(theme.qcolor("accent_ink" if self.isChecked() else "ink"))
+        title_rect = QRect(4, rect.top() + 94, rect.width() - 8, 30)
+        metrics = painter.fontMetrics()
+        elided = metrics.elidedText(self._title, Qt.TextElideMode.ElideRight, title_rect.width())
+        painter.drawText(title_rect, int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
+                         elided)
+
+        if self.isChecked():
+            # Selected check badge in the top-right corner.
+            badge = QRect(rect.right() - 23, rect.top() + 6, 17, 17)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(theme.qcolor("accent"))
+            painter.drawEllipse(badge)
+            painter.setPen(QPen(theme.qcolor("on_accent"), 1.8))
+            painter.drawPolyline([QPointF(badge.left() + 4, badge.top() + 9),
+                                  QPointF(badge.left() + 7, badge.top() + 12),
+                                  QPointF(badge.left() + 13, badge.top() + 5)])
+
+        if self.hasFocus():
+            focus = rect.adjusted(3, 3, -3, -3)
+            focus_pen = QPen(theme.qcolor("accent"), 2.0)
+            painter.setPen(focus_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(focus, 8, 8)
+        painter.end()
+
+
 class WardrobeWindow(QWidget):
-    """Modeless chooser. Changes appear on the pet immediately."""
+    """Modeless style studio. Changes appear on the pet immediately."""
 
     def __init__(self, pet):
         super().__init__()
         self.pet = pet
         self.setWindowTitle("션이 옷장")
-        self.resize(410, 450)
+        self.resize(640, 840)
         self.setMinimumSize(350, 300)
         self.setObjectName("wardrobe")
         self.setStyleSheet(theme.qss_window("QWidget#wardrobe, QWidget#wardrobeBody", "10pt")
-                           + "QLabel#title { font-size: 17pt; font-weight: bold; }"
-                           + f"QLabel#hint {{ color: {theme.css('muted')}; }}")
+                           + theme.qss_wardrobe())
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
         self.scroll = QScrollArea(self)
@@ -159,83 +388,105 @@ class WardrobeWindow(QWidget):
         self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        # Never demand horizontal space: the body wraps into the viewport width
-        # even when a long pack path or status message is shown.
+        # Never demand horizontal space: cards and chips wrap into the viewport.
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body = QWidget()
         body.setObjectName("wardrobeBody")
         self.scroll.setWidget(body)
         outer.addWidget(self.scroll)
-        layout = QVBoxLayout(body)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
+        self.body_layout = QVBoxLayout(body)
+        self.body_layout.setContentsMargins(8, 8, 8, 10)
+        self.body_layout.setSpacing(10)
+
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        title_box = QVBoxLayout()
+        title_box.setSpacing(2)
         title = QLabel("션이 옷장")
-        title.setObjectName("title")
-        layout.addWidget(title)
-        hint = QLabel("옷을 선택하면 바로 적용돼요.\n"
-                      "가져온 외형이나 일부 자세에서는 옷이 가려질 수 있어요.")
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        layout.addWidget(hint)
-        pack_form = QFormLayout()
-        pack_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        pack_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        pack_field = QWidget()
-        pack_line = QHBoxLayout(pack_field)
-        pack_line.setContentsMargins(0, 0, 0, 0)
-        self.pack_combo = QComboBox()
-        self.pack_combo.setAccessibleName("적용할 외형 팩")
-        pack_line.addWidget(self.pack_combo, 1)
-        self.add_pack = QPushButton("가져오기")
-        self.add_pack.setAccessibleName("로컬 외형 팩 가져오기")
-        self.add_pack.setToolTip("Sprite-Gen으로 완성한 로컬 팩 폴더를 가져옵니다.")
-        self.add_pack.clicked.connect(self._choose_pack_folder)
-        pack_line.addWidget(self.add_pack)
-        pack_label = QLabel("외형 팩")
-        pack_label.setBuddy(self.pack_combo)
-        pack_form.addRow(pack_label, pack_field)
-        layout.addLayout(pack_form)
-        self.pack_status = QLabel(pet.wardrobe_pack_error or "완성된 로컬 Sprite-Gen 팩을 가져올 수 있어요.")
-        self.pack_status.setWordWrap(True)
-        self.pack_status.setObjectName("hint")
-        self.pack_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        layout.addWidget(self.pack_status)
-        self._picker = None
-        self._fill_packs()
-        self.pack_combo.currentIndexChanged.connect(self._select_pack)
-        choices = QFormLayout()
-        choices.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        choices.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        choice_label = QLabel("옷 빠른 선택")
-        self.choice_combo = QComboBox()
-        self.choice_combo.setAccessibleName("입힐 옷 빠른 선택")
-        choice_label.setBuddy(self.choice_combo)
-        for key, (label, _description) in CHOICES.items():
-            self.choice_combo.addItem(label, key)
-        self.choice_combo.setCurrentIndex(max(0, self.choice_combo.findData(pet.wardrobe_choice)))
-        choices.addRow(choice_label, self.choice_combo)
-        motion_label = QLabel("움직임 미리보기")
-        self.motion_combo = QComboBox()
-        self.motion_combo.setAccessibleName("미리 볼 움직임")
-        motion_label.setBuddy(self.motion_combo)
-        choices.addRow(motion_label, self.motion_combo)
-        layout.addLayout(choices)
-        for combo in (self.pack_combo, self.choice_combo, self.motion_combo):
-            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            combo.setMinimumContentsLength(6)
-            combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        title.setObjectName("wardrobeTitle")
+        subtitle = QLabel("스타일 스튜디오 · 옷을 고르면 션에게 바로 적용돼요.")
+        subtitle.setObjectName("wardrobeSubtitle")
+        subtitle.setWordWrap(True)
+        subtitle.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        title_box.addWidget(title)
+        title_box.addWidget(subtitle)
+        header.addLayout(title_box, 1)
+        self.current_badge = QLabel("착용 중")
+        self.current_badge.setObjectName("wardrobeBadge")
+        self.current_badge.setAccessibleName("지금 션이 착용 중인 옷")
+        header.addWidget(self.current_badge, 0, Qt.AlignmentFlag.AlignTop)
+        self.body_layout.addLayout(header)
+
+        # Hero stage: the big preview and the current look's name/description.
+        hero = QFrame()
+        hero.setObjectName("wardrobeHero")
+        hero_layout = QHBoxLayout(hero)
+        hero_layout.setContentsMargins(12, 12, 12, 12)
+        hero_layout.setSpacing(12)
+        self._hero_layout = hero_layout
         self.preview = QLabel()
+        self.preview.setObjectName("wardrobePreview")
+        self.preview.setFixedSize(PREVIEW_SIZE, PREVIEW_SIZE)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setAccessibleName("선택한 꾸미기 미리보기")
-        self.preview.setMinimumHeight(130)
-        layout.addWidget(self.preview)
+        hero_layout.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignCenter)
+        right = QVBoxLayout()
+        right.setSpacing(4)
+        eyebrow = QLabel("지금 입은 모습")
+        eyebrow.setObjectName("wardrobeEyebrow")
+        self.look_name = QLabel()
+        self.look_name.setObjectName("wardrobeLookName")
+        self.look_name.setWordWrap(True)
+        self.look_name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.look_description = QLabel()
+        self.look_description.setObjectName("wardrobeLookDescription")
+        self.look_description.setWordWrap(True)
+        self.look_description.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        hint = QLabel("옷을 고르면 션에게 바로 적용돼요.\n"
+                      "가져온 외형이나 일부 자세에서는 옷이 가려질 수 있어요.")
+        hint.setObjectName("wardrobeHint")
+        hint.setWordWrap(True)
+        hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        right.addWidget(eyebrow)
+        right.addWidget(self.look_name)
+        right.addWidget(self.look_description)
+        right.addStretch(1)
+        right.addWidget(hint)
+        hero_layout.addLayout(right, 1)
+        self.body_layout.addWidget(hero)
+
+        # Motion studio.
+        motion_card = QFrame()
+        motion_card.setObjectName("wardrobeMotion")
+        motion_layout = QVBoxLayout(motion_card)
+        motion_layout.setContentsMargins(12, 10, 12, 10)
+        motion_layout.setSpacing(6)
+        motion_top = QHBoxLayout()
+        motion_title = QLabel("움직임 미리보기")
+        motion_title.setObjectName("wardrobeSectionTitle")
+        self.preview_count = QLabel()
+        self.preview_count.setObjectName("wardrobeCount")
+        self.preview_count.setAccessibleName("미리보기 프레임 위치")
+        motion_top.addWidget(motion_title)
+        motion_top.addStretch(1)
+        motion_top.addWidget(self.preview_count)
+        motion_layout.addLayout(motion_top)
+        motion_row = QHBoxLayout()
+        motion_row.setSpacing(6)
+        self.motion_combo = QComboBox()
+        self.motion_combo.setAccessibleName("미리 볼 움직임")
+        self.motion_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.motion_combo.setMinimumContentsLength(6)
+        self.motion_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        motion_row.addWidget(self.motion_combo, 1)
+        motion_layout.addLayout(motion_row)
         preview_line = QHBoxLayout()
+        preview_line.setSpacing(6)
         self.preview_play = QPushButton("재생")
         self.preview_play.setAccessibleName("움직임 미리보기 재생")
         self.preview_play.setAccessibleDescription("선택한 움직임을 반복해서 미리 봅니다.")
         self.preview_play.setToolTip("움직임을 반복해서 미리 봐요.")
-        # Reserve the longest label before the first layout, including native metrics.
         self.preview_play.ensurePolished()
         self.preview_play.setText("일시정지")
         self.preview_play.setMinimumWidth(self.preview_play.sizeHint().width())
@@ -247,21 +498,20 @@ class WardrobeWindow(QWidget):
         self.preview_flip.setToolTip("미리보기만 반전하며 실제 션의 움직임은 바꾸지 않아요.")
         self.preview_flip.toggled.connect(self._refresh_preview)
         preview_line.addWidget(self.preview_flip)
-        self.preview_count = QLabel()
-        self.preview_count.setAccessibleName("미리보기 프레임 위치")
-        preview_line.addStretch()
-        preview_line.addWidget(self.preview_count)
-        layout.addLayout(preview_line)
+        preview_line.addStretch(1)
+        motion_layout.addLayout(preview_line)
         self.preview_slider = QSlider(Qt.Orientation.Horizontal)
         self.preview_slider.setAccessibleName("미리보기 프레임 선택")
         self.preview_slider.setTracking(True)
         self.preview_slider.valueChanged.connect(self._refresh_preview)
-        layout.addWidget(self.preview_slider)
+        motion_layout.addWidget(self.preview_slider)
         self.repeat_hint = QLabel("미리보기는 반복 재생돼요.")
-        self.repeat_hint.setObjectName("hint")
+        self.repeat_hint.setObjectName("wardrobeHint")
         self.repeat_hint.setWordWrap(True)
         self.repeat_hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        layout.addWidget(self.repeat_hint)
+        motion_layout.addWidget(self.repeat_hint)
+        self.body_layout.addWidget(motion_card)
+
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.timeout.connect(self._advance_preview)
@@ -269,35 +519,189 @@ class WardrobeWindow(QWidget):
         self._reduced_motion = False
         self._fill_motions()
         self.motion_combo.currentIndexChanged.connect(self._motion_changed)
+
+        # Collection header and wrapping category chips.
+        collection_header = QHBoxLayout()
+        collection_title = QLabel("스타일 컬렉션")
+        collection_title.setObjectName("wardrobeSectionTitle")
+        self.collection_count = QLabel()
+        self.collection_count.setObjectName("wardrobeHint")
+        collection_header.addWidget(collection_title)
+        collection_header.addStretch(1)
+        collection_header.addWidget(self.collection_count)
+        self.body_layout.addLayout(collection_header)
+        self.filter_widget = QWidget()
+        self.filter_flow = _FlowLayout(self.filter_widget, 6, 6)
+        self.filter_group = QButtonGroup(self)
+        self.filter_group.setExclusive(True)
+        self.filter_buttons = {}
+        counts = {key: sum(1 for name in CHOICES if _OUTFIT_GROUP.get(name) == key)
+                  for key, _label in _GROUPS}
+        for key, label in _GROUPS:
+            count = len(CHOICES) if key == "all" else counts[key]
+            chip = FilterChip(f"{label} {count}", key)
+            chip.setObjectName("wardrobeChip")
+            chip.setCheckable(True)
+            chip.setAccessibleName(f"{label} 옷만 보기")
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.navigate = self._move_filter_focus
+            chip.clicked.connect(lambda checked, group=key: self._set_filter(group)
+                                 if checked else None)
+            self.filter_group.addButton(chip)
+            self.filter_buttons[key] = chip
+            self.filter_flow.addWidget(chip)
+        self.filter_buttons["all"].setChecked(True)
+        self.filter_widget.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.body_layout.addWidget(self.filter_widget)
+
+        # Outfit cards: actual dressed idle-frame thumbnails, flowing with width.
         self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
         self.buttons = {}
-        layout.addWidget(QLabel("옷 목록"))
-        for name, (label, description) in CHOICES.items():
-            row = QRadioButton(label)
-            row.setToolTip(description)
-            row.setAccessibleName(label)
-            row.setAccessibleDescription(description)
-            row.setChecked(name == pet.wardrobe_choice)
-            row.toggled.connect(lambda checked, key=name: self._select(key) if checked else None)
-            self.group.addButton(row)
-            self.buttons[name] = row
-            layout.addWidget(row)
+        self.grid_widget = QWidget()
+        self.card_flow = _FlowLayout(self.grid_widget, 8, 8)
+        for name in _DISPLAY_ORDER:
+            label, description = CHOICES[name]
+            group_label = dict(_GROUPS)[_OUTFIT_GROUP.get(name, "base")]
+            card = OutfitCard(name, label, group_label, description,
+                              _outfit_thumbnail(pet, name))
+            card.navigate = self._move_card_focus
+            self.group.addButton(card)
+            card.setChecked(name == pet.wardrobe_choice)
+            card.toggled.connect(lambda checked, key=name: self._select(key)
+                                 if checked else None)
+            self.buttons[name] = card
+            self.card_flow.addWidget(card)
+        self.body_layout.addWidget(self.grid_widget)
+        self._filter = "all"
+        self._update_collection_count()
+
+        # Hidden compatibility control for existing callers and saved workflows.
+        self.choice_combo = QComboBox(body)
+        self.choice_combo.setAccessibleName("입힐 옷 빠른 선택")
+        for name in _DISPLAY_ORDER:
+            self.choice_combo.addItem(CHOICES[name][0], name)
+        self.choice_combo.setCurrentIndex(max(0, self.choice_combo.findData(pet.wardrobe_choice)))
+        self.choice_combo.setVisible(False)
         self.choice_combo.currentIndexChanged.connect(self._choose_from_combo)
-        layout.addStretch()
+
+        # Appearance packs are secondary, so they sit below the look cards.
+        pack_card = QFrame()
+        pack_card.setObjectName("wardrobePack")
+        pack_layout = QVBoxLayout(pack_card)
+        pack_layout.setContentsMargins(12, 10, 12, 10)
+        pack_layout.setSpacing(6)
+        pack_title = QLabel("외형 팩")
+        pack_title.setObjectName("wardrobeSectionTitle")
+        pack_layout.addWidget(pack_title)
+        pack_line = QHBoxLayout()
+        pack_line.setSpacing(6)
+        self.pack_combo = QComboBox()
+        self.pack_combo.setAccessibleName("적용할 외형 팩")
+        self.pack_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.pack_combo.setMinimumContentsLength(6)
+        self.pack_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        pack_line.addWidget(self.pack_combo, 1)
+        self.add_pack = QPushButton("가져오기")
+        self.add_pack.setAccessibleName("로컬 외형 팩 가져오기")
+        self.add_pack.setToolTip("외형 팩 폴더를 골라 가져옵니다. 원본 파일은 그대로 보관돼요.")
+        self.add_pack.clicked.connect(self._choose_pack_folder)
+        pack_line.addWidget(self.add_pack)
+        pack_layout.addLayout(pack_line)
+        self.pack_status = QLabel(pet.wardrobe_pack_error or
+                                  "로컬 외형 팩을 가져와 션의 모습을 바꿀 수 있어요.")
+        self.pack_status.setWordWrap(True)
+        self.pack_status.setObjectName("wardrobeHint")
+        self.pack_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        pack_layout.addWidget(self.pack_status)
+        self.body_layout.addWidget(pack_card)
+        self._picker = None
+        self._fill_packs()
+        self.pack_combo.currentIndexChanged.connect(self._select_pack)
+
+        self.body_layout.addStretch(1)
         footer = QHBoxLayout()
-        footer.addStretch()
+        footer.setSpacing(8)
+        footer_hint = QLabel("모든 변경은 바로 적용되고 원본 파일은 바뀌지 않아요.")
+        footer_hint.setObjectName("wardrobeHint")
+        footer_hint.setWordWrap(True)
+        footer_hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        footer.addWidget(footer_hint, 1)
         self.close_button = QPushButton("닫기")
         self.close_button.setProperty("variant", "primary")
         self.close_button.setAccessibleName("션 옷장 닫기")
         self.close_button.clicked.connect(self.close)
         footer.addWidget(self.close_button)
-        layout.addLayout(footer)
-        order = (self.pack_combo, self.add_pack, self.choice_combo, self.motion_combo,
-                 self.preview_play, self.preview_flip, self.preview_slider,
-                 *self.buttons.values(), self.close_button)
+        self.body_layout.addLayout(footer)
+
+        order = [*self.filter_buttons.values(), self.motion_combo, self.preview_play,
+                 self.preview_flip, self.preview_slider, *self.buttons.values(),
+                 self.pack_combo, self.add_pack, self.close_button]
         for previous, following in zip(order, order[1:]):
             QWidget.setTabOrder(previous, following)
+        self._update_look_details(pet.wardrobe_choice)
         self._refresh_preview()
+
+    def _update_collection_count(self):
+        visible = sum(1 for name in _DISPLAY_ORDER
+                      if self._filter == "all" or _OUTFIT_GROUP.get(name) == self._filter)
+        label = dict(_GROUPS).get(self._filter, "전체")
+        self.collection_count.setText(f"{label} {visible}가지")
+
+    def _set_filter(self, group):
+        if group not in self.filter_buttons:
+            return
+        self._filter = group
+        for name, card in self.buttons.items():
+            card.setVisible(group == "all" or _OUTFIT_GROUP.get(name) == group)
+        self._update_collection_count()
+        self.card_flow.invalidate()
+        self.grid_widget.updateGeometry()
+        if self.grid_widget.layout() is not None:
+            self.grid_widget.layout().activate()
+
+    def _move_filter_focus(self, group, key):
+        keys = [name for name, _label in _GROUPS]
+        if group not in keys:
+            return False
+        step = -1 if key in (Qt.Key.Key_Left, Qt.Key.Key_Up) else 1
+        target = keys[(keys.index(group) + step) % len(keys)]
+        button = self.filter_buttons[target]
+        button.setChecked(True)
+        button.setFocus(Qt.FocusReason.TabFocusReason)
+        self._set_filter(target)
+        return True
+
+    def _move_card_focus(self, choice, key):
+        visible = [name for name in _DISPLAY_ORDER if not self.buttons[name].isHidden()]
+        if not visible:
+            return False
+        step = -1 if key in (Qt.Key.Key_Left, Qt.Key.Key_Up) else 1
+        index = visible.index(choice) if choice in visible else 0
+        target = visible[(index + step) % len(visible)]
+        card = self.buttons[target]
+        card.setFocus(Qt.FocusReason.TabFocusReason)
+        card.setChecked(True)
+        return True
+
+    def _update_look_details(self, choice):
+        label, description = CHOICES.get(choice, CHOICES["original"])
+        self.look_name.setText(label)
+        self.look_description.setText(description)
+        self.look_name.setAccessibleName(f"현재 옷: {label}")
+
+    def _refresh_card_thumbnails(self):
+        for name, card in self.buttons.items():
+            card.set_thumbnail(_outfit_thumbnail(self.pet, name))
+        self.grid_widget.update()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        direction = (QBoxLayout.Direction.TopToBottom if self.width() < 500
+                     else QBoxLayout.Direction.LeftToRight)
+        if self._hero_layout.direction() != direction:
+            self._hero_layout.setDirection(direction)
 
     def _fit_to_work_area(self):
         geo = self.pet.sprite_rect_global()
@@ -331,12 +735,15 @@ class WardrobeWindow(QWidget):
         super().showEvent(event)
         self._fit_to_work_area()
         QTimer.singleShot(0, self, self._fit_to_work_area)
-        self.pack_combo.setFocus(Qt.FocusReason.OtherFocusReason)
+        self.buttons[self.pet.wardrobe_choice].setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _select(self, choice):
+        if choice not in CHOICES:
+            return
         self.pet.set_wardrobe_choice(choice)
         with QSignalBlocker(self.choice_combo):
             self.choice_combo.setCurrentIndex(max(0, self.choice_combo.findData(choice)))
+        self._update_look_details(choice)
         self._refresh_preview()
 
     def _choose_from_combo(self):
@@ -366,7 +773,8 @@ class WardrobeWindow(QWidget):
             painter.drawPixmap(0, offset, preview)
             painter.end()
             preview = canvas
-        self.preview.setPixmap(preview.scaled(150, 150, Qt.AspectRatioMode.KeepAspectRatio,
+        self.preview.setPixmap(preview.scaled(PREVIEW_SIZE, PREVIEW_SIZE,
+                                              Qt.AspectRatioMode.KeepAspectRatio,
                                               Qt.TransformationMode.SmoothTransformation))
         self.preview_count.setText(f"{index + 1} / {len(frames)}")
         self.preview_count.setAccessibleName(f"미리보기 프레임 {index + 1} / {len(frames)}")
@@ -474,12 +882,13 @@ class WardrobeWindow(QWidget):
             return
         self.pack_status.setText("선택한 외형을 적용했어요. 원본 파일은 그대로 보관돼요.")
         self._fill_motions()
+        self._refresh_card_thumbnails()
 
     def _choose_pack_folder(self):
         if self._picker is not None:
             self._picker.raise_()
             return
-        picker = QFileDialog(self, "완성된 Sprite-Gen 팩 폴더 선택")
+        picker = QFileDialog(self, "가져올 외형 팩 폴더 선택")
         picker.setFileMode(QFileDialog.FileMode.Directory)
         picker.setOption(QFileDialog.Option.ShowDirsOnly, True)
         picker.fileSelected.connect(self._import_pack)
@@ -498,3 +907,4 @@ class WardrobeWindow(QWidget):
         self._fill_packs()
         self.pack_status.setText("외형 팩을 가져와 적용했어요. 기존 파일은 그대로 보관돼요.")
         self._fill_motions()
+        self._refresh_card_thumbnails()

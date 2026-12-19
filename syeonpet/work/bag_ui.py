@@ -118,7 +118,7 @@ class BagWorkspaceWidget(QWidget):
         layout.setSpacing(10)
 
         # Header Title
-        title_lbl = QLabel("🎒 션이 가방 속 할 일 & 빠른 메모장", self)
+        title_lbl = QLabel("션이 가방 속 할 일 & 빠른 메모장", self)
         title_font = QFont()
         title_font.setPointSize(12)
         title_font.setBold(True)
@@ -135,7 +135,7 @@ class BagWorkspaceWidget(QWidget):
         t_layout.setSpacing(6)
         timer_box.setLayout(t_layout)
 
-        t_title = QLabel("⏱️ 집중 타이머:", timer_box)
+        t_title = QLabel("집중 타이머:", timer_box)
         t_title.setStyleSheet("font-weight: bold;")
         t_layout.addWidget(t_title)
 
@@ -216,7 +216,7 @@ class BagWorkspaceWidget(QWidget):
         layout.addWidget(self.scroll_area, stretch=3)
 
         # 4. Quick Sticky Memo Area
-        memo_header = QLabel("📝 가방 속 빠른 메모장 (내선번호, 공문번호, 임시 메모 등)", self)
+        memo_header = QLabel("가방 속 빠른 메모장 (내선번호, 공문번호, 임시 메모 등)", self)
         memo_header.setStyleSheet("font-weight: bold;")
         layout.addWidget(memo_header)
 

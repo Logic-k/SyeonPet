@@ -82,7 +82,7 @@ class DocsToolsWidget(QWidget):
 
     # ---------- 공문서 검수 ----------
     def _build_review_card(self) -> QFrame:
-        box, lay = _card("🧾 공문서 표기 검수",
+        box, lay = _card("공문서 표기 검수",
                          "날짜·시간·금액·전화번호·붙임 표기가 규칙에 맞는지 줄마다 알려 드려요.")
         row = _ActionRow()
         btn = QPushButton("문서 골라 검수하기")
@@ -113,7 +113,7 @@ class DocsToolsWidget(QWidget):
 
     # ---------- 초안 → 공문서 ----------
     def _build_form_card(self) -> QFrame:
-        box, lay = _card("📄 초안을 공문서 양식으로",
+        box, lay = _card("초안을 공문서 양식으로",
                          "초안을 붙여 넣고 칸을 채우면 기안문·보고서 모양의 한글 문서로 만들어 드려요.")
         self.form_kind = QComboBox()
         for key, label in _form.FORM_LABELS.items():
@@ -164,7 +164,7 @@ class DocsToolsWidget(QWidget):
 
     # ---------- 두 문서 비교 ----------
     def _build_compare_card(self) -> QFrame:
-        box, lay = _card("🔍 두 문서 비교 (신구대조표)",
+        box, lay = _card("두 문서 비교 (신구대조표)",
                          "이전 문서와 새 문서의 달라진 곳을 나란히 표로 만들어 드려요.")
         row = _ActionRow()
         old_btn = QPushButton("① 이전 문서 고르기")
@@ -241,7 +241,7 @@ class DocsToolsWidget(QWidget):
 
     # ---------- 폴더째 변환 + PII 가림 + hwp→hwpx ----------
     def _build_batch_card(self) -> QFrame:
-        box, lay = _card("📂 폴더째 변환",
+        box, lay = _card("폴더째 변환",
                          "폴더 안 문서나 스캔 이미지·스캔 PDF를 한꺼번에 AI용 텍스트·PDF·개인정보 가림본으로 만들어 드려요.")
         self.batch_mode = QComboBox()
         self.batch_mode.addItem("AI용 텍스트로 변환 (.md)", "ai")
@@ -409,7 +409,7 @@ class DocsToolsWidget(QWidget):
 
     # ---------- 양식 채우기 ----------
     def _build_fill_card(self) -> QFrame:
-        box, lay = _card("📋 양식 채우기 (여러 문서 한 번에)",
+        box, lay = _card("양식 채우기 (여러 문서 한 번에)",
                          "{{이름}}처럼 빈칸을 둔 양식에 표 한 줄씩 값을 넣어 문서를 여러 장 만들어요.")
         row1 = _ActionRow()
         tmpl_btn = QPushButton("① 양식 문서 고르기")

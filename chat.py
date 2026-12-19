@@ -48,7 +48,7 @@ class ChatPanel(QWidget):
         self.behavior = behavior
         self.cfg = cfg
         self.setObjectName("promptWindow")
-        self.setWindowTitle("🌱 션 데스크탑 비서")
+        self.setWindowTitle("션 데스크탑 비서")
         self.setWindowFlags(self.BASE_WINDOW_FLAGS | Qt.WindowType.WindowStaysOnTopHint)
         self.setMinimumSize(360, 450)
         self.resize(460, 650)
@@ -96,7 +96,7 @@ class ChatPanel(QWidget):
                 row.addWidget(widget)
             return box
 
-        header_title = QLabel("🌱 션 데스크탑 비서", self)
+        header_title = QLabel("션 데스크탑 비서", self)
         header_title.setObjectName("hubHeaderTitle")
         # The window title bar already names the hub; an in-body copy only
         # got squeezed by the controls, so it stays hidden to save height.

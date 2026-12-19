@@ -12,7 +12,7 @@ from PySide6.QtGui import QKeyEvent, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication
 
 from pet import ASSETS, PetWidget, SpriteBank
-from wardrobe import WardrobeWindow, decorate_frame
+from wardrobe import CHOICES, PREVIEW_SIZE, WardrobeWindow, decorate_frame
 from wardrobe_presets import PRESETS
 from wardrobe_packs import import_sprite_pack
 
@@ -101,7 +101,7 @@ class WardrobeTests(unittest.TestCase):
                         painter.end()
                         expected = canvas
                     expected = expected.scaled(
-                        150, 150, Qt.AspectRatioMode.KeepAspectRatio,
+                        PREVIEW_SIZE, PREVIEW_SIZE, Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation)
                     self.assertEqual(pixels(window.preview.pixmap()), pixels(expected))
             self.assertEqual((self.pet.state, self.pet.frame_idx), (old_state, old_frame))
@@ -122,7 +122,7 @@ class WardrobeTests(unittest.TestCase):
                     self.assertEqual(window.preview_slider.maximum(), 6)
                     expected = decorate_frame(self.bank.states[state]["frames"][2],
                                               self.pet.wardrobe_choice).scaled(
-                        150, 150, Qt.AspectRatioMode.KeepAspectRatio,
+                        PREVIEW_SIZE, PREVIEW_SIZE, Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation)
                     self.assertEqual(pixels(window.preview.pixmap()), pixels(expected))
         finally:
@@ -201,11 +201,11 @@ class WardrobeTests(unittest.TestCase):
             self.app.processEvents()
             self.assertFalse(window._preview_playing)
             self.assertFalse(window._preview_timer.isActive())
-            order = (window.pack_combo, window.add_pack, window.choice_combo,
-                     window.motion_combo, window.preview_play, window.preview_flip,
-                     window.preview_slider, window.buttons[self.pet.wardrobe_choice],
-                     window.close_button)
-            window.pack_combo.setFocus()
+            order = (window.filter_buttons["all"], window.motion_combo,
+                     window.preview_play, window.preview_flip, window.preview_slider,
+                     window.buttons[self.pet.wardrobe_choice], window.pack_combo,
+                     window.add_pack, window.close_button)
+            window.filter_buttons["all"].setFocus()
             for previous, following in zip(order, order[1:]):
                 QApplication.sendEvent(previous, QKeyEvent(
                     QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier))
@@ -221,6 +221,41 @@ class WardrobeTests(unittest.TestCase):
                 self.app.processEvents()
                 self.assertTrue(previous.hasFocus(), previous.accessibleName())
             self.assertEqual(window.scroll.focusPolicy(), Qt.FocusPolicy.NoFocus)
+        finally:
+            window.close()
+
+    def test_arrow_keys_move_filter_chips_and_outfit_cards(self):
+        window = WardrobeWindow(self.pet)
+        try:
+            window.show()
+            self.app.processEvents()
+            window.filter_buttons["all"].setFocus()
+            QApplication.sendEvent(window.filter_buttons["all"], QKeyEvent(
+                QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier))
+            self.app.processEvents()
+            self.assertTrue(window.filter_buttons["base"].isChecked())
+            self.assertEqual(window._filter, "base")
+            self.assertFalse(window.buttons["original"].isHidden())
+            self.assertTrue(window.buttons["beret"].isHidden())
+            QApplication.sendEvent(window.filter_buttons["base"], QKeyEvent(
+                QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier))
+            self.app.processEvents()
+            self.assertTrue(window.filter_buttons["head"].isChecked())
+            self.assertEqual(window._filter, "head")
+            window.filter_buttons["all"].click()
+            self.app.processEvents()
+            window.buttons["original"].setFocus()
+            QApplication.sendEvent(window.buttons["original"], QKeyEvent(
+                QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier))
+            self.app.processEvents()
+            self.assertEqual(self.pet.wardrobe_choice, "bow")
+            self.assertTrue(window.buttons["bow"].isChecked())
+            self.assertTrue(window.buttons["bow"].hasFocus())
+            QApplication.sendEvent(window.buttons["bow"], QKeyEvent(
+                QEvent.Type.KeyPress, Qt.Key.Key_Left, Qt.KeyboardModifier.NoModifier))
+            self.app.processEvents()
+            self.assertEqual(self.pet.wardrobe_choice, "original")
+            self.assertTrue(window.buttons["original"].hasFocus())
         finally:
             window.close()
 
@@ -284,6 +319,65 @@ class WardrobeTests(unittest.TestCase):
         window.buttons["original"].click()
         self.assertEqual(pixels(self.pet._frame_pm(0)), original)
         window.close()
+
+    def test_outfit_cards_show_real_thumbnails_and_update_look_details(self):
+        window = WardrobeWindow(self.pet)
+        try:
+            self.assertEqual(set(window.buttons), set(CHOICES))
+            for name, card in window.buttons.items():
+                self.assertTrue(card.isCheckable())
+                self.assertTrue(card.accessibleName())
+                self.assertTrue(card.accessibleDescription())
+                self.assertFalse(card._thumbnail.isNull(), name)
+                self.assertEqual(max(card._thumbnail.width(), card._thumbnail.height()), 70)
+            window.buttons["sailor"].click()
+            self.assertEqual(self.pet.wardrobe_choice, "sailor")
+            self.assertEqual(window.look_name.text(), CHOICES["sailor"][0])
+            self.assertEqual(window.look_description.text(), CHOICES["sailor"][1])
+            self.assertEqual(window.choice_combo.currentData(), "sailor")
+            self.assertEqual(window.current_badge.text(), "착용 중")
+        finally:
+            window.close()
+
+    def test_collection_filter_reflows_cards_and_counts(self):
+        window = WardrobeWindow(self.pet)
+        try:
+            window.show()
+            self.app.processEvents()
+            self.assertEqual(window.collection_count.text(), "전체 15가지")
+            self.assertFalse(window.buttons["beret"].isHidden())
+            window.filter_buttons["head"].click()
+            self.app.processEvents()
+            self.assertEqual(window.collection_count.text(), "머리 6가지")
+            self.assertFalse(window.buttons["beret"].isHidden())
+            self.assertTrue(window.buttons["original"].isHidden())
+            self.assertTrue(window.buttons["cardigan"].isHidden())
+            self.assertEqual(window.scroll.horizontalScrollBar().maximum(), 0)
+            window.filter_buttons["all"].click()
+            self.app.processEvents()
+            self.assertFalse(window.buttons["cardigan"].isHidden())
+            self.assertEqual(window.collection_count.text(), "전체 15가지")
+        finally:
+            window.close()
+
+    def test_narrow_wardrobe_stacks_hero_and_keeps_cards_reflowing(self):
+        window = WardrobeWindow(self.pet)
+        try:
+            with patch.object(window, "_fit_to_work_area"):
+                window.show()
+                window._fit_to_bounds(QRect(0, 0, 360, 360))
+                self.app.processEvents()
+                self.assertEqual(window._hero_layout.direction(),
+                                 window._hero_layout.Direction.TopToBottom)
+                self.assertEqual(window.scroll.horizontalScrollBar().maximum(), 0)
+                self.assertGreater(window.scroll.verticalScrollBar().maximum(), 0)
+                window._fit_to_bounds(QRect(0, 0, 1400, 900))
+                window.resize(640, 840)
+                self.app.processEvents()
+                self.assertEqual(window._hero_layout.direction(),
+                                 window._hero_layout.Direction.LeftToRight)
+        finally:
+            window.close()
 
     def test_imported_pack_restores_and_invalid_pack_does_not_replace_current(self):
         root = Path(self.temp.name) / "packs"
