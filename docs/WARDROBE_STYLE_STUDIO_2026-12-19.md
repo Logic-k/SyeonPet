@@ -134,7 +134,12 @@
   - 310파일, 77,759,927바이트
   - SHA-256 `693e9ab221559f30aec56420ee5b21fcfdd1aecdfa254717ef1ecee048837e41`
   - "extracted native launcher opened Qt pet and produced synthetic offline result" PASS
-- 모자류 승인 이후 최종 미리보기 ZIP·스모크 결과는 이 문서의 후속 개정에 추가한다.
+- 모자류 승인 이후 최종 미리보기(`0deeb57`):
+  - `release-work/design-wardrobe-20261219-build/SyeonPet-0.2.21-hats-only-preview.zip`
+  - 310파일, 77,759,253바이트
+  - SHA-256 `1a1fc8c58aca24f4dca94f26852ded100362750a1bb067a992a3cb4028405062`
+  - ZIP 안에 `head_star.png`·`head_cap.png`·`head_bow.png` 없음, 승인된 `beret.png`·`sunhat.png`·`ribbon_hat.png` 포함
+  - 격리 스모크 PASS
 - 실제 고DPI·다중 모니터·다른 PC는 아직 미검증이다. 캡처는 `QT_QPA_PLATFORM=offscreen`,
   2배 스케일 환경에서 실제 위젯을 렌더링했다.
 
