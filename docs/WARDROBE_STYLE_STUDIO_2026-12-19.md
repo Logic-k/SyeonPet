@@ -133,6 +133,11 @@
   - 310파일, 77,759,927바이트
   - SHA-256 `693e9ab221559f30aec56420ee5b21fcfdd1aecdfa254717ef1ecee048837e41`
   - "extracted native launcher opened Qt pet and produced synthetic offline result" PASS
+- 머리 장식 개선 포함 최종 미리보기(`acbc409`):
+  - `release-work/design-wardrobe-20261219-build/SyeonPet-0.2.21-headwear-preview.zip`
+  - 313파일, 77,841,564바이트
+  - SHA-256 `e8456d79f46edbe2c581802755f7e2b9fec13b08dd082a8cfbd7668a022d3199`
+  - 격리 스모크 PASS
 - 실제 고DPI·다중 모니터·다른 PC는 아직 미검증이다. 캡처는 `QT_QPA_PLATFORM=offscreen`,
   2배 스케일 환경에서 실제 위젯을 렌더링했다.
 
