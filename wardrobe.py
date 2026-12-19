@@ -6,7 +6,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QSettings, QSignalBlocker, QSize, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen, QPixmap, QPolygonF, QTransform
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen, QPixmap, QPolygonF, QRegion, QTransform
 from PySide6.QtWidgets import (QAbstractButton, QBoxLayout, QButtonGroup, QCheckBox, QComboBox,
                                QFileDialog, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton,
                                QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget)
@@ -17,12 +17,20 @@ from wardrobe_presets import PRESETS, decorate_preset, find_green_leaf_bounds
 
 CHOICES = {
     "original": ("기본 모습", "원래 션의 모습이에요."),
-    "bow": ("하늘 리본", "산뜻한 하늘색 리본을 달아요."),
-    "star": ("반짝 별", "작은 금빛 별 머리핀을 달아요."),
-    "cap": ("학사모", "션과 함께 배우는 날의 작은 모자예요."),
+    "bow": ("하늘 리본", "잎 옆에 자연스럽게 묶은 하늘색 나비 리본이에요."),
+    "star": ("별 머리핀", "잎 끝에 살짝 꽂은 금빛 별 머리핀과 작은 반짝이가 있어요."),
+    "cap": ("학사모", "머리 곡선에 맞춰 앉은 남색 학사모와 금빛 술이에요."),
     **PRESETS,
 }
 _HAIR_CACHE = OrderedDict()
+#: Authored headwear illustrations.  Fractions are relative to the leaf box:
+#: width scales the cropped art, cx/cy place its centre on the head curve.
+_HEAD_ART = {
+    "star": {"file": "head_star.png", "width": 0.82, "cx": 0.68, "cy": 0.46},
+    "cap": {"file": "head_cap.png", "width": 0.98, "cx": 0.50, "cy": 0.10},
+    "bow": {"file": "head_bow.png", "width": 0.88, "cx": 0.70, "cy": 0.35},
+}
+_HEAD_ART_CACHE: dict[str, QPixmap] = {}
 
 _MOTION_NAMES = {
     "idle": "가만히 서기", "walk": "걷기", "wave": "인사하기",
@@ -92,6 +100,46 @@ def _find_hair_bounds(pm: QPixmap):
     return find_green_leaf_bounds(bytes(image.bits()), width, height, image.bytesPerLine() // 4)
 
 
+def _head_art(choice: str) -> QPixmap:
+    meta = _HEAD_ART.get(choice)
+    if meta is None:
+        return QPixmap()
+    if choice not in _HEAD_ART_CACHE:
+        path = Path(__file__).resolve().parent / "assets" / "wardrobe_presets" / meta["file"]
+        pixmap = QPixmap(str(path))
+        if not pixmap.isNull():
+            bounds = QRegion(pixmap.mask()).boundingRect()
+            if not bounds.isEmpty():
+                # Drop transparent padding so the anchor refers to the visible
+                # illustration, including its soft contact shadow.
+                pixmap = pixmap.copy(bounds)
+        _HEAD_ART_CACHE[choice] = pixmap
+    return _HEAD_ART_CACHE[choice]
+
+
+def _decorate_with_head_art(frame: QPixmap, choice: str, bounds) -> QPixmap | None:
+    """Place authored headwear on the leaf curve with the leaf as its anchor."""
+    meta = _HEAD_ART.get(choice)
+    asset = _head_art(choice)
+    if meta is None or asset.isNull():
+        return None
+    left, top, right, bottom = bounds
+    leaf_width = max(1, right - left + 1)
+    leaf_height = max(1, bottom - top + 1)
+    width = max(1, round(leaf_width * meta["width"]))
+    item = asset.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation)
+    cx = left + (right - left) * meta["cx"]
+    cy = top + (bottom - top) * meta["cy"]
+    x = max(0, min(256 - item.width(), round(cx - item.width() / 2)))
+    y = max(0, min(256 - item.height(), round(cy - item.height() / 2)))
+    result = frame.copy()
+    painter = QPainter(result)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    painter.drawPixmap(x, y, item)
+    painter.end()
+    return result
+
+
 def decorate_frame(frame: QPixmap, choice: str) -> QPixmap:
     """Return a composited frame; source assets are never modified."""
     if choice == "original" or choice not in CHOICES or frame.isNull():
@@ -101,6 +149,10 @@ def decorate_frame(frame: QPixmap, choice: str) -> QPixmap:
     bounds = _hair_bounds(frame)
     if bounds is None:
         return frame
+    if choice in _HEAD_ART:
+        dressed = _decorate_with_head_art(frame, choice, bounds)
+        if dressed is not None:
+            return dressed
     left, top, right, bottom = bounds
     x = left + (right - left) * 0.70
     y = top + (bottom - top) * 0.45

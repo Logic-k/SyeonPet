@@ -12,7 +12,7 @@ from PySide6.QtGui import QKeyEvent, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication
 
 from pet import ASSETS, PetWidget, SpriteBank
-from wardrobe import CHOICES, PREVIEW_SIZE, WardrobeWindow, decorate_frame
+from wardrobe import CHOICES, PREVIEW_SIZE, WardrobeWindow, _head_art, decorate_frame
 from wardrobe_presets import PRESETS
 from wardrobe_packs import import_sprite_pack
 
@@ -48,6 +48,23 @@ class WardrobeTests(unittest.TestCase):
                     self.assertNotEqual(pixels(decorate_frame(original, choice)), before)
                 self.assertEqual(pixels(original), before)
                 self.assertEqual(pixels(decorate_frame(original, "original")), before)
+
+    def test_authored_headwear_art_is_present_and_replaces_flat_fallback(self):
+        for choice in ("star", "cap", "bow"):
+            with self.subTest(choice=choice):
+                asset = _head_art(choice)
+                self.assertFalse(asset.isNull())
+                self.assertGreater(asset.width(), 20)
+                self.assertGreater(asset.height(), 20)
+                original = pixels(self.bank.states["idle"]["frames"][0])
+                dressed = decorate_frame(self.bank.states["idle"]["frames"][0], choice)
+                self.assertNotEqual(pixels(dressed), original)
+                # The authored PNG carries a soft contact shadow and more
+                # tones than the old three-colour QPainter shapes.
+                raw = bytes(asset.toImage().bits())
+                opaque = sum(1 for alpha in raw[3::4] if alpha > 150)
+                self.assertGreater(opaque, 500)
+                self.assertIn(choice, CHOICES)
 
     def test_chooser_persists_and_restores_without_mutating_source(self):
         window = WardrobeWindow(self.pet)

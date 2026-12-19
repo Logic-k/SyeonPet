@@ -96,6 +96,12 @@
   - `bag_ui.py`: 가방 제목, 집중 타이머 라벨, 메모장 제목
 - 사용자에게 말을 거는 감성 메시지·말풍선의 이모지는 그대로 두었다.
 
+### 4.6 후속 — 머리 장식 일러스트 개선
+
+`star`·`cap`·`bow`의 평면 코드 도형을 authored PNG 일러스트로 교체했다. 자세한 원인·대안·
+검증은 `docs/HEADWEAR_ART_2026-12-19.md`에 정리했다. 별은 잎에 꽂은 금빛 머리핀, 학사모는
+모자판·모자통·술·접촉 그림자가 있는 입체형, 리본은 둥근 고리와 꼬리가 있는 나비 리본이다.
+
 ## 5. 변경 파일
 
 | 파일 | 내용 |
@@ -116,11 +122,11 @@
   - Arrow 키로 필터와 카드 이동, 선택 시 실제 착장 변경
   - 옷장 전용 QSS가 테마 토큰(`field`, `accent_soft`, `line_strong`)을 사용
 - 실제 격리 앱에서 캡처한 전·후 화면으로 렌더링 확인
-- **전체 914건 통과**:
-  - 일반 4샤드: 293 / 120 / 171 / 276
+- **전체 915건 통과** (머리 장식 개선 포함):
+  - 일반 4샤드: 294 / 120 / 171 / 276
   - 별도 바탕화면 정리 모듈: 54
   - 모두 `failures=0 errors=0 skipped=0`
-  - 기록: `release-work/design-wardrobe-20261219-test-logs`
+  - 기록: `release-work/design-wardrobe-20261219-test-logs/headwear-*.log`
   - 캡처·비교 이미지: `release-work/design-wardrobe-20261219-assets`
 - 커밋 `131611e` 기준 미리보기 ZIP 빌드·격리 스모크 통과:
   - `release-work/design-wardrobe-20261219-build/SyeonPet-0.2.21-wardrobe-preview.zip`
