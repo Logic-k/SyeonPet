@@ -12,7 +12,7 @@ from PySide6.QtGui import QKeyEvent, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication
 
 from pet import ASSETS, PetWidget, SpriteBank
-from wardrobe import CHOICES, PREVIEW_SIZE, WardrobeWindow, _head_art, decorate_frame
+from wardrobe import CHOICES, PREVIEW_SIZE, WardrobeWindow, decorate_frame
 from wardrobe_presets import PRESETS
 from wardrobe_packs import import_sprite_pack
 
@@ -39,39 +39,32 @@ class WardrobeTests(unittest.TestCase):
         self.app.processEvents()
         self.temp.cleanup()
 
-    def test_every_animation_gets_a_reversible_accessory(self):
-        for state, meta in self.bank.states.items():
-            with self.subTest(state=state):
-                original = meta["frames"][0]
-                before = pixels(original)
-                for choice in ("bow", "star", "cap"):
-                    self.assertNotEqual(pixels(decorate_frame(original, choice)), before)
-                self.assertEqual(pixels(original), before)
-                self.assertEqual(pixels(decorate_frame(original, "original")), before)
-
-    def test_authored_headwear_art_is_present_and_replaces_flat_fallback(self):
-        for choice in ("star", "cap", "bow"):
-            with self.subTest(choice=choice):
-                asset = _head_art(choice)
-                self.assertFalse(asset.isNull())
-                self.assertGreater(asset.width(), 20)
-                self.assertGreater(asset.height(), 20)
-                original = pixels(self.bank.states["idle"]["frames"][0])
-                dressed = decorate_frame(self.bank.states["idle"]["frames"][0], choice)
-                self.assertNotEqual(pixels(dressed), original)
-                # The authored PNG carries a soft contact shadow and more
-                # tones than the old three-colour QPainter shapes.
-                raw = bytes(asset.toImage().bits())
-                opaque = sum(1 for alpha in raw[3::4] if alpha > 150)
-                self.assertGreater(opaque, 500)
-                self.assertIn(choice, CHOICES)
+    def test_removed_head_accessories_are_not_available_or_applied(self):
+        window = WardrobeWindow(self.pet)
+        try:
+            combo_items = [window.choice_combo.itemData(i)
+                           for i in range(window.choice_combo.count())]
+            for choice in ("bow", "star", "cap"):
+                with self.subTest(choice=choice):
+                    self.assertNotIn(choice, CHOICES)
+                    self.assertNotIn(choice, window.buttons)
+                    self.assertNotIn(choice, combo_items)
+                    original = self.bank.states["idle"]["frames"][0]
+                    before = pixels(original)
+                    self.assertEqual(pixels(decorate_frame(original, choice)), before)
+                    self.assertEqual(pixels(original), before)
+            self.assertEqual(window.filter_buttons["head"].text(), "머리 3")
+            self.assertEqual(set(window.buttons), set(CHOICES))
+            self.assertEqual(window.collection_count.text(), "전체 12가지")
+        finally:
+            window.close()
 
     def test_chooser_persists_and_restores_without_mutating_source(self):
         window = WardrobeWindow(self.pet)
         original = pixels(self.bank.states["idle"]["frames"][0])
-        window.buttons["bow"].click()
-        self.assertEqual(self.pet.wardrobe_choice, "bow")
-        self.assertEqual(self.settings.value("accessory"), "bow")
+        window.buttons["beret"].click()
+        self.assertEqual(self.pet.wardrobe_choice, "beret")
+        self.assertEqual(self.settings.value("accessory"), "beret")
         self.assertNotEqual(pixels(self.pet._frame_pm(0)), original)
         self.pet.facing_left = True
         self.assertFalse(self.pet.mask().isEmpty())
@@ -80,22 +73,24 @@ class WardrobeTests(unittest.TestCase):
         self.assertEqual(pixels(self.pet._frame_pm(0)), original)
         window.close()
 
-    def test_saved_choice_and_malformed_settings(self):
-        self.settings.setValue("accessory", "star")
+    def test_saved_choice_removed_items_and_malformed_settings(self):
+        self.settings.setValue("accessory", "beret")
         another = PetWidget(self.bank, wardrobe_settings=self.settings)
         another.tick.stop()
-        self.assertEqual(another.wardrobe_choice, "star")
+        self.assertEqual(another.wardrobe_choice, "beret")
         another.close()
-        self.settings.setValue("accessory", "invalid")
-        another = PetWidget(self.bank, wardrobe_settings=self.settings)
-        another.tick.stop()
-        self.assertEqual(another.wardrobe_choice, "original")
-        another.close()
+        for removed in ("star", "cap", "bow", "invalid"):
+            with self.subTest(saved=removed):
+                self.settings.setValue("accessory", removed)
+                another = PetWidget(self.bank, wardrobe_settings=self.settings)
+                another.tick.stop()
+                self.assertEqual(another.wardrobe_choice, "original")
+                another.close()
 
     def test_motion_preview_uses_real_frames_without_changing_pet_motion(self):
         window = WardrobeWindow(self.pet)
         try:
-            self.pet.set_wardrobe_choice("bow")
+            self.pet.set_wardrobe_choice("beret")
             old_state, old_frame = self.pet.state, self.pet.frame_idx
             self.assertEqual(window.motion_combo.count(), len(self.bank.states))
             for state, meta in self.bank.states.items():
@@ -265,10 +260,10 @@ class WardrobeTests(unittest.TestCase):
             QApplication.sendEvent(window.buttons["original"], QKeyEvent(
                 QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier))
             self.app.processEvents()
-            self.assertEqual(self.pet.wardrobe_choice, "bow")
-            self.assertTrue(window.buttons["bow"].isChecked())
-            self.assertTrue(window.buttons["bow"].hasFocus())
-            QApplication.sendEvent(window.buttons["bow"], QKeyEvent(
+            self.assertEqual(self.pet.wardrobe_choice, "beret")
+            self.assertTrue(window.buttons["beret"].isChecked())
+            self.assertTrue(window.buttons["beret"].hasFocus())
+            QApplication.sendEvent(window.buttons["beret"], QKeyEvent(
                 QEvent.Type.KeyPress, Qt.Key.Key_Left, Qt.KeyboardModifier.NoModifier))
             self.app.processEvents()
             self.assertEqual(self.pet.wardrobe_choice, "original")
@@ -306,12 +301,12 @@ class WardrobeTests(unittest.TestCase):
     def test_quick_choice_and_existing_list_remain_in_sync(self):
         window = WardrobeWindow(self.pet)
         try:
-            window.choice_combo.setCurrentIndex(window.choice_combo.findData("bow"))
-            self.assertTrue(window.buttons["bow"].isChecked())
-            self.assertEqual(self.pet.wardrobe_choice, "bow")
-            window.buttons["star"].click()
-            self.assertEqual(window.choice_combo.currentData(), "star")
-            self.assertEqual(self.pet.wardrobe_choice, "star")
+            window.choice_combo.setCurrentIndex(window.choice_combo.findData("beret"))
+            self.assertTrue(window.buttons["beret"].isChecked())
+            self.assertEqual(self.pet.wardrobe_choice, "beret")
+            window.buttons["sunhat"].click()
+            self.assertEqual(window.choice_combo.currentData(), "sunhat")
+            self.assertEqual(self.pet.wardrobe_choice, "sunhat")
             window.choice_combo.setCurrentIndex(window.choice_combo.findData("original"))
             self.assertTrue(window.buttons["original"].isChecked())
             self.assertEqual(self.pet.wardrobe_choice, "original")
@@ -361,11 +356,11 @@ class WardrobeTests(unittest.TestCase):
         try:
             window.show()
             self.app.processEvents()
-            self.assertEqual(window.collection_count.text(), "전체 15가지")
+            self.assertEqual(window.collection_count.text(), "전체 12가지")
             self.assertFalse(window.buttons["beret"].isHidden())
             window.filter_buttons["head"].click()
             self.app.processEvents()
-            self.assertEqual(window.collection_count.text(), "머리 6가지")
+            self.assertEqual(window.collection_count.text(), "머리 3가지")
             self.assertFalse(window.buttons["beret"].isHidden())
             self.assertTrue(window.buttons["original"].isHidden())
             self.assertTrue(window.buttons["cardigan"].isHidden())
@@ -373,7 +368,7 @@ class WardrobeTests(unittest.TestCase):
             window.filter_buttons["all"].click()
             self.app.processEvents()
             self.assertFalse(window.buttons["cardigan"].isHidden())
-            self.assertEqual(window.collection_count.text(), "전체 15가지")
+            self.assertEqual(window.collection_count.text(), "전체 12가지")
         finally:
             window.close()
 

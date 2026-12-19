@@ -60,9 +60,6 @@ class ReleasePackageTests(unittest.TestCase):
                          "docs/유초등교육과_션_사용가이드.html", "docs/유초등교육과_션_사용가이드.pdf",
                          "Lib/site-packages/PySide6/QtWidgets.pyd",
                          "Lib/site-packages/PySide6/plugins/platforms/qwindows.dll",
-                         "assets/wardrobe_presets/head_star.png",
-                         "assets/wardrobe_presets/head_cap.png",
-                         "assets/wardrobe_presets/head_bow.png",
                          "licenses/PYTHON-3.12.7.txt", "licenses/LGPL-3.0-only.txt"):
                 self.assertIn(name, names)
             self.assertEqual({name for name in names if name.startswith("docs/")}, set(builder.GUIDES))
@@ -78,6 +75,8 @@ class ReleasePackageTests(unittest.TestCase):
             self.assertNotIn("assets/thinking/source-strip.png", names)
             self.assertNotIn("assets/thinking/reference.png", names)
             self.assertNotIn("Lib/site-packages/PySide6/user-private.json", names)
+            for removed in ("head_star.png", "head_cap.png", "head_bow.png"):
+                self.assertNotIn(f"assets/wardrobe_presets/{removed}", names)
             config = json.loads(archive.read("config.json"))
             self.assertNotIn("chat", config)
             self.assertNotIn("api_key", json.dumps(config).lower())
