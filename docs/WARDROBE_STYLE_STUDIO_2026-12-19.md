@@ -122,6 +122,13 @@
   - 모두 `failures=0 errors=0 skipped=0`
   - 기록: `release-work/design-wardrobe-20261219-test-logs`
   - 캡처·비교 이미지: `release-work/design-wardrobe-20261219-assets`
+- 커밋 `131611e` 기준 미리보기 ZIP 빌드·격리 스모크 통과:
+  - `release-work/design-wardrobe-20261219-build/SyeonPet-0.2.21-wardrobe-preview.zip`
+  - 310파일, 77,759,927바이트
+  - SHA-256 `693e9ab221559f30aec56420ee5b21fcfdd1aecdfa254717ef1ecee048837e41`
+  - "extracted native launcher opened Qt pet and produced synthetic offline result" PASS
+- 실제 고DPI·다중 모니터·다른 PC는 아직 미검증이다. 캡처는 `QT_QPA_PLATFORM=offscreen`,
+  2배 스케일 환경에서 실제 위젯을 렌더링했다.
 
 ## 7. 다음 후보군 (이번 라운드에서 하지 않은 것)
 
