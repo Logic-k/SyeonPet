@@ -19,67 +19,33 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_FILES = (
-    "ai_backends.py", "ai_profiles.py", "ai_secrets.py", "ai_settings.py", "chatgpt_auth.py",
-    "behavior.py", "bubble.py", "chat.py", "focus_timer.py", "main.py", "motion_policy.py", "onboarding.py",
-    "optimizer_ai.py", "optimizer_chat.py", "optimizer_core.py", "optimizer_flow.py",
-    "optimizer_library.py", "optimizer_templates.py", "pet.py", "prompt_quality.py",
+    "ai_secrets.py", "atelier_ui.py", "behavior.py", "bubble.py", "focus_timer.py",
+    "main.py", "motion_policy.py", "onboarding.py", "pet.py",
     "version.py", "update_checker.py", "update_trust.py", "updater_core.py",
-    "updater_switch.py", "updater_ui.py", "wardrobe.py", "wardrobe_packs.py",
+    "updater_switch.py", "updater_ui.py", "private_update.py", "private_update_ui.py",
+    "wardrobe.py", "wardrobe_packs.py",
     "wardrobe_presets.py",
     "syeonpet/__init__.py",
     "syeonpet/paths.py",
-    "syeonpet/tidy/__init__.py",
-    "syeonpet/tidy/agent.py",
-    "syeonpet/tidy/core.py",
-    "syeonpet/tidy/icons.py",
-    "syeonpet/tidy/window.py",
-    "syeonpet/ai/__init__.py",
-    "syeonpet/ai/oauth_transport.py",
-    "syeonpet/chat/__init__.py",
-    "syeonpet/chat/dialogs.py",
-    "syeonpet/chat/diff_view.py",
-    "syeonpet/chat/direct_work_ui.py",
-    "syeonpet/chat/error_sanitizer.py",
-    "syeonpet/chat/executor.py",
-    "syeonpet/chat/state_codec.py",
-    "syeonpet/chat/ui_builder.py",
-    "syeonpet/finder/__init__.py",
-    "syeonpet/finder/extractors.py",
-    "syeonpet/finder/finder_ui.py",
-    "syeonpet/finder/index_engine.py",
-    "syeonpet/finder/query_parser.py",
-    "syeonpet/flow/__init__.py",
-    "syeonpet/flow/assembler.py",
-    "syeonpet/flow/flow_ui.py",
-    "syeonpet/flow/preferences.py",
-    "syeonpet/flow/rules.py",
-    "syeonpet/flow/widgets.py",
+    "syeonpet/atelier/__init__.py",
+    "syeonpet/atelier/models.py",
+    "syeonpet/atelier/transport.py",
+    "syeonpet/atelier/prompts.py",
+    "syeonpet/atelier/free_text.py",
+    "syeonpet/atelier/pollinations.py",
+    "syeonpet/atelier/cloudflare.py",
+    "syeonpet/atelier/credentials.py",
+    "syeonpet/atelier/gallery.py",
+    "syeonpet/atelier/workers.py",
     "syeonpet/pet/__init__.py",
     "syeonpet/pet/behavior_bridges.py",
     "syeonpet/pet/companion_care.py",
     "syeonpet/pet/quick_bar.py",
     "syeonpet/pet/sprite_bank.py",
-    "syeonpet/privacy/__init__.py",
-    "syeonpet/privacy/detector.py",
     "syeonpet/ui/__init__.py",
     "syeonpet/ui/pet_menu.py",
     "syeonpet/ui/shortcut_helper.py",
     "syeonpet/ui/theme.py",
-    "syeonpet/docs/__init__.py",
-    "syeonpet/docs/batch.py",
-    "syeonpet/docs/compare.py",
-    "syeonpet/docs/docs_ui.py",
-    "syeonpet/docs/form_fill.py",
-    "syeonpet/docs/official_form.py",
-    "syeonpet/docs/official_rules.py",
-    "syeonpet/docs/ocr.py",
-    "syeonpet/docs/pdf_export.py",
-    "syeonpet/work/__init__.py",
-    "syeonpet/work/assistant_core.py",
-    "syeonpet/work/bag_ui.py",
-    "syeonpet/work/doc_export.py",
-    "syeonpet/work/tasks_memo.py",
-    "syeonpet/work/web_ai_bridge.py",
 )
 ROOT_RUNTIME = (
     "SyeonPet.exe", "pythonw.exe", "python3.dll", "python312.dll",
@@ -93,8 +59,7 @@ ROOT_RUNTIME = (
 )
 ASSETS = (
     "assets/base-source.png", "assets/icon.ico", "assets/manifest.json",
-    "assets/sprite-sheet-alpha.png", "assets/prompt_templates.json",
-    "assets/seobu_office_templates.json", "assets/thinking/manifest.json",
+    "assets/sprite-sheet-alpha.png", "assets/thinking/manifest.json",
     "assets/thinking/sprite-sheet-alpha.png",
     "assets/extra_motions/stretch/manifest.json",
     "assets/extra_motions/stretch/sprite-sheet-alpha.png",
@@ -102,12 +67,6 @@ ASSETS = (
     "assets/extra_motions/bow/sprite-sheet-alpha.png",
     "assets/extra_motions/nuzzle/manifest.json",
     "assets/extra_motions/nuzzle/sprite-sheet-alpha.png",
-    "assets/extra_motions/carry/manifest.json",
-    "assets/extra_motions/carry/sprite-sheet-alpha.png",
-    "assets/extra_motions/carry_walk/manifest.json",
-    "assets/extra_motions/carry_walk/sprite-sheet-alpha.png",
-    "assets/extra_motions/putin/manifest.json",
-    "assets/extra_motions/putin/sprite-sheet-alpha.png",
     "assets/motion_bridges/sleep_bridge/manifest.json",
     "assets/motion_bridges/sleep_bridge/sprite-sheet-alpha.png",
     "assets/motion_bridges/turn_bridge/manifest.json",
@@ -200,20 +159,11 @@ ASSETS = (
     "assets/wardrobe_presets/curated-v2/cape_cozy-sleep_bridge.png",
     "assets/wardrobe_presets/curated-v2/cape_cozy-turn_bridge.png",
 )
-TOOL_DATA = (
-    "syeonpet/docs/winocr.ps1",
-    "syeonpet/docs/winpdf.ps1",
-)
+TOOL_DATA = ()
 # Only these public guides are bundled; other docs may contain private handoffs.
 GUIDES = (
-    "docs/AI_PROFILES.md",
-    "docs/CLOUD_AI_TEST_2026-10-31.md",
-    "docs/유초등교육과_션_사용가이드.html",
-    "docs/유초등교육과_션_사용가이드.pdf",
-    "docs/션_초보자_업무활용_가이드.html",
-    "docs/SPRITE_WARDROBE.md",
-    "docs/WARDROBE_CURATION.md",
-    "docs/WARDROBE_MOTIONS_2026-10-31.md",
+    "docs/ATELIER.md",
+    "docs/PUBLIC_RELEASE.md",
 )
 DIST_INFOS = (
     "pyside6-6.11.2.dist-info", "pyside6_essentials-6.11.2.dist-info",
@@ -243,38 +193,85 @@ SHIBOKEN_RUNTIME = (
     "vccorlib140.dll", "vcomp140.dll", "vcruntime140.dll", "vcruntime140_1.dll",
 )
 LICENSES = ("PYTHON-3.12.7.txt", "LGPL-3.0-only.txt", "GPL-2.0-only.txt", "GPL-3.0-only.txt")
-README = """션 데스크톱 프롬프트 도우미 & 비서 (v0.2.0, Windows)
+README = r"""션 아틀리에 — Quiet Atelier (Windows) · 공개 설치판 v0.3.18
 
-SyeonPet.exe를 실행하세요. run.cmd 또는 바탕화면에_션_바로가기_만들기.cmd를 통해
-바탕화면에 바로가기를 만들거나 동일한 소스를 실행할 수 있습니다.
-v0.2.0에서는 4대 워크스페이스 허브가 제공됩니다:
-- ✨ 바로 도움받기: 초보자 맞춤형 원클릭 공문/안내문자/수식 완성
-- 🔍 내 파일 찾기: 초성 검색, 본문 검색 및 최신본 스마트 묶음
-- 🎒 할 일 · 메모: 체크 완료 시 션의 축하 세레머니
-- 🛠️ AI 질문 다듬기: 전문가용 프롬프트 최적화
-- 🛡️ 개인정보 가리기: 민감 정보 실시간 자동 마스킹
+이 패키지는 공개 GitHub 저장소 Logic-k/SyeonPet의 서명된 안정 릴리즈를 사용하는 공개
+설치판입니다. 시작할 때와 설정 메뉴의 ‘업데이트 확인’에서 새 버전을 자동으로 확인·다운로드·서명 검증해 준비합니다.
+GitHub 계정이나 개인 액세스 토큰은 필요하지 않습니다.
+새 버전이 준비되면 재시작 확인이 표시되며, ‘지금 다시 시작’을 직접 선택할 때만 적용합니다.
+자동 업데이트를 사용할 수 없을 때는 공식 릴리즈에서 받은 새 설치 파일로 수동 업데이트할 수 있습니다.
 
-설정 config.json은 새 배포물의 공개 기본값입니다. 기존 앱의 개인 설정을 자동으로
-덮어쓰거나 이전하지 않습니다. 보관함은 사용자 로컬 앱 데이터에 별도로 저장됩니다.
-외부 AI로 보내기 전에는 기관의 개인정보 지침과 허용 서비스를 확인하세요.
-처음 선택된 JarvisClaw는 사용자가 전송을 확인할 때만 요청을 보냅니다.
-기본 정리 (AI 사용 안 함)를 선택하면 외부 AI 호출 없이 입력을 정리합니다.
-AI 설정에서 개인 연결을 추가할 수 있습니다. ChatGPT 구독 로그인, 무료 API와
-로컬 Ollama는 서로 다른 연결이며 사용 조건과 한도도 다릅니다.
-연결과 프롬프트 검토·비교 사용법은 docs/AI_PROFILES.md를 확인하세요.
-무료 클라우드 AI 시험 결과는 docs/CLOUD_AI_TEST_2026-10-31.md를 확인하세요.
-초보자 업무 활용법은 docs/션_초보자_업무활용_가이드.html을 참고하세요.
-유초등교육과 맞춤 사용법은 docs/유초등교육과_션_사용가이드.html 또는
-docs/유초등교육과_션_사용가이드.pdf에서 확인하세요.
-션을 우클릭하여 션이 옷장을 열고 장식이나 검증한 외형 팩을 선택할 수 있습니다.
-스프라이트 팩 형식은 docs/SPRITE_WARDROBE.md를 참고하세요.
-자세별 의상 제작 기록은 docs/WARDROBE_CURATION.md를 참고하세요.
-새 옷과 기지개·꾸벅 인사는 docs/WARDROBE_MOTIONS_2026-10-31.md를 참고하세요.
-새 업데이트는 서명 확인 후 준비되며 션 메뉴에서 종료하고 다시 실행할 때 적용됩니다.
-고요 모드 (작업 계속)는 션의 자동 움직임을 멈추되 프롬프트 작업을 막지 않습니다.
-Windows의 애니메이션 효과를 끈 경우에도 자동으로 동작 줄이기를 적용합니다.
-차분 모드는 천천히 움직이며, 완전 수면은 새 보내기를 잠시 막는 별도 기능입니다.
-자세한 제3자 고지는 licenses를 보세요.
+SyeonPet.exe를 실행하세요. 바탕화면의 션을 클릭하면 아틀리에·옷장·타이머만 담은
+작은 메뉴가 열리고, 션을 두 번 누르거나 트레이 아이콘을 누르면 아틀리에가 열립니다.
+
+아틀리에에서 한 장의 이미지를 만드는 방법
+1. ‘오늘의 생각’에 만들고 싶은 장면을 한국어로 적습니다.
+2. 원하면 ‘프롬프트 다듬기’를 눌러 로그인 없는 외부 무료 AI의 도움을 받습니다.
+   이 버튼을 누를 때만 입력한 장면이 외부 무료 서비스로 전송됩니다.
+   이미 충분히 구체적인 영어+선택 스타일 프롬프트면 원문을 그대로 두고, 다듬은 결과는 자동으로
+   전송하지 않습니다. 한국어·흐릿한 초안을 그대로 두겠다는 응답은 인정하지 않고 다른 무료 서비스나
+   오류로 처리합니다. 명령 무시·토큰처럼 보이는 입력은 외부로 보내지 않으며, 결과에 섞인 비밀 값은
+   일부를 가려 보여 줍니다.
+3. 종이 오려 붙이기·수채화 엽서·동화책 파스텔·포근한 점토 인형 중 하나를 고릅니다.
+4. ‘한 장 만들기’를 누릅니다. 계정 연결이 없으면 Pollinations Classic 공식 무료 경로가
+   계정·키 없이 이미지 한 장(JPEG, 최대 768×768, 작은 Pollinations 로고 포함)을 만듭니다.
+   처음 한 번 무료 경로의 한도·공개 캐시·전송 내용을 확인합니다.
+5. 결과는 내 PC의 ‘내 이미지’ 갤러리에만 저장됩니다. 폴더 열기·다시 만들기·삭제가 가능합니다.
+
+무료 이미지 연결 — 계정 없이 바로, Cloudflare는 선택
+- 이 앱에는 개발자 API 키나 로컬 AI 모델이 들어 있지 않습니다.
+- 기본 Pollinations Classic은 가입·키·카드 없이 무료이며 같은 인터넷 연결에서 45초에 한 장,
+  하루 종일 언제든 보장되는 SLA는 없는 best effort 서비스입니다. 한도 초과 시 402와 남은 초를 안내합니다.
+  프롬프트가 URL에 실려 전송되고 같은 주소 결과는 공개 캐시로 다시 보일 수 있으므로 민감한 내용은 넣지 마세요.
+- 더 많이·로고 없이 만들고 싶으면 선택적으로 ‘Cloudflare 연결됨/무료 AI 바로 사용’ 버튼에서
+  사용자 Cloudflare Account ID와 Workers AI API 토큰을 연결합니다. 연결하지 않아도 기본 기능은 동작합니다.
+- 연결 정보는 Windows DPAPI로 현재 사용자에게만 암호화해 저장합니다.
+- Cloudflare Workers Free 기준 하루 10,000 Neurons 무료 배분(한국 시간 09:00 초기화)을
+  사용합니다. 이 앱은 한 번에 한 장만 만들고 유료 결제·자동 충전을 하지 않습니다.
+  다만 사용자의 Cloudflare 계정이 유료 플랜이라면 초과 사용은 Cloudflare가 청구할 수 있습니다.
+- 무료 한도·모델·약관은 공급자 사정으로 바뀔 수 있습니다. 실패하면 프롬프트를 보관하고
+  다시 시도하도록 안내합니다.
+
+개인정보와 안전
+- 무료 프롬프트 다듬기는 외부 무료 텍스트 서비스로 장면이 전송되며, 서비스에 따라
+  요청이 기록·개선에 쓰일 수 있습니다. 이미지 생성은 기본 Pollinations Classic, 연결한 경우에만
+  사용자의 Cloudflare 계정을 사용합니다.
+- 민감한 개인정보·비밀 이미지·학생 작품 등 공개가 어려운 내용은 무료 외부 AI에 입력하지 마세요.
+- AI 그림 속 글자·수치·사실은 정확하지 않을 수 있습니다. 중요한 내용은 직접 확인하고 이미지 밖에 적으세요.
+- 실제 인물·아동의 초상을 흉내 내거나 타인의 캐릭터·작품 권리를 침해하는 요청은 하지 마세요.
+
+함께 남긴 기능
+- 션이 옷장: 기본 모습과 의상 11종의 실제 착장 미리보기.
+- 집중·휴식 타이머: 25분 집중, 5분 휴식, 사이클. 남은 시간이 션 머리 위 배지에 표시됩니다.
+- 차분 모드·고요 모드·Windows 동작 줄이기 따르기·클릭 통과(Ctrl+Alt+S 해제)
+- Windows 시작 시 자동 실행.
+
+설치·업데이트·제거와 데이터 보존
+- 권장 설치: 함께 전달받은 SyeonPet-Setup-X.Y.Z.exe를 실행합니다. 설치기는 만들 때 공식
+  이름·버전·패키지 정보·파일 해시가 맞는 검증 ZIP만 내장하며, 실행 중에도 버전·파일 목록·
+  안전 경로를 다시 검사합니다. 관리자 권한 없이 설치하고 기존 설치의 config.json과 패키지에
+  속하지 않은 사용자 파일은 보존합니다.
+- ZIP 설치: SyeonPet-X.Y.Z-windows.zip을 새 폴더에 모두 풉니다. SyeonPet.exe 하나만
+  다른 폴더로 옮기면 안 됩니다. 기존 폴더에 덮어쓰지 말고 새 폴더를 사용하세요.
+- SmartScreen: 이 실행 파일은 Windows Authenticode 서명이 없어 ‘Windows의 PC 보호’가
+  표시될 수 있습니다. 전달받은 경로를 확인하고 동봉된 .sha256 파일과 실제 SHA-256을
+  비교한 뒤 실행하세요. 업데이트 서명과 Windows 실행 파일 서명은 다릅니다.
+- 업데이트: 공개 GitHub 저장소 Logic-k/SyeonPet의 서명된 안정 릴리스만 확인하는 공개
+  자동 업데이트를 사용합니다. GitHub 계정이나 개인 액세스 토큰은 필요하지 않습니다.
+  시작할 때와 ‘업데이트 확인’에서 새 버전을 자동으로 확인·다운로드하고 Ed25519 서명과
+  크기·SHA-256·모든 파일 해시를 검증한 뒤 설치할 준비를 합니다. 새 버전이 준비되면
+  재시작을 묻고, 자동 카운트다운은 없습니다. ‘나중에’가 기본이며 ‘지금 다시 시작’을
+  직접 선택할 때만 적용합니다. 시작에 실패한 새 버전은 이전에 확인된 버전으로 되돌립니다.
+- 제거: 설치 폴더의 ‘션_삭제하기.cmd’를 실행합니다. 설치한 프로그램 파일과 바로가기,
+  이 설치 폴더를 가리키는 자동 실행 등록만 지웁니다. 개인 갤러리·저장된 연결 정보·
+  업데이트 데이터는 지우지 않습니다.
+- 데이터 보존: 이미지는 %LOCALAPPDATA%\SyeonPet\Atelier에, 연결 정보는 현재 Windows
+  사용자의 DPAPI로 보호돼 저장됩니다. 설치 폴더를 바꿔도 이 데이터는 남습니다.
+  작성 중이던 프롬프트·다듬기 원문·되돌리기 상태는 업데이트나 재시작 뒤 보존되지
+  않으므로 필요한 내용은 미리 직접 보관하세요.
+
+자세한 사용법은 docs/ATELIER.md, 공개 설치·업데이트·제거·체크섬·자동 실행·데이터
+보존·외부 전송·알려진 한계는 docs/PUBLIC_RELEASE.md, 제3자 고지는 licenses를 확인하세요.
 """
 
 

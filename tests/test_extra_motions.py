@@ -160,14 +160,12 @@ class ExtraMotionBehaviorTests(unittest.TestCase):
                 self.behavior._tick()
                 self.assertEqual((self.behavior.mode, self.pet.state), ("idle", "idle"))
 
-    def test_real_carry_walk_row_loops_and_carry_putin_stay_one_shot(self):
+    def test_retired_tidy_clips_are_not_loaded_by_the_slim_atlas(self):
         bank = SpriteBank(ASSETS)
-        self.assertTrue(bank.has("carry_walk"))
-        self.assertTrue(bank.states["carry_walk"]["loop"])
-        self.assertEqual(len(bank.states["carry_walk"]["frames"]), 6)
-        for name in ("carry", "putin"):
+        for name in ("carry_walk", "carry", "putin"):
+            self.assertFalse(bank.has(name))
+        for name in ("stretch", "bow", "nuzzle"):
             self.assertTrue(bank.has(name))
-            self.assertFalse(bank.states[name]["loop"])
 
     def test_tidy_trip_takes_the_pet_over_and_gives_it_back_idle(self):
         idle = self.pet.sprites.states["idle"]

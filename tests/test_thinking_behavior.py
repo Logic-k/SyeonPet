@@ -1,6 +1,7 @@
 """Thinking state does not override the pet's other behaviours."""
 from __future__ import annotations
 
+import copy
 import os
 import unittest
 from unittest.mock import patch
@@ -42,6 +43,21 @@ class ThinkingBehaviorTests(unittest.TestCase):
             self.pet._advance_frame(sum(self.pet._animation_meta()["durations"]) * self.pet.time_scale)
             self.behavior._tick()
             self.assertFalse(self.behavior.mode.startswith("transition:"))
+
+    def snapshot(self):
+        behavior = self.behavior
+        return (behavior.mode, self.pet.state, behavior.fully_asleep, behavior.sleeping,
+                behavior.mode_until, behavior.idle_ticks,
+                copy.deepcopy(behavior._thinking_restore),
+                behavior._thinking_finish_pending, behavior._thinking_generation,
+                copy.deepcopy(behavior._transition_to),
+                self.pet.frame_idx, self.pet._frame_elapsed)
+
+    def assert_refuses_image_celebration_without_changes(self):
+        before = self.snapshot()
+        self.assertFalse(self.behavior.can_play_image_celebration())
+        self.assertFalse(self.behavior.celebrate_image_completion())
+        self.assertEqual(self.snapshot(), before)
 
     def test_loop_uses_thinking_sprite_and_resumes_walk_without_position_jump(self):
         self.behavior.wander()
@@ -241,6 +257,222 @@ class ThinkingBehaviorTests(unittest.TestCase):
         self.assertFalse(self.behavior._thinking_finish_pending)
         self.behavior._finish_thinking(old_generation)  # stale timeout is harmless
         self.assertEqual((self.behavior.mode, self.pet.state), ("deepsleep", "still"))
+
+    def test_image_completion_celebrates_in_normal_idle_walk_and_awake_thinking(self):
+        def assert_celebrates():
+            self.assertTrue(self.behavior.can_play_image_celebration())
+            self.assertTrue(self.behavior.celebrate_image_completion())
+            self.assertEqual((self.behavior.mode, self.pet.state), ("oneshot:idle", "celebrate"))
+            self.assertFalse(self.behavior.fully_asleep)
+
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("idle", "idle"))
+        assert_celebrates()
+
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.behavior.wander()
+        self.finish_bridge()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("walk", "walk"))
+        assert_celebrates()
+
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.behavior.begin_thinking()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("thinking", "thinking"))
+        self.assertFalse(self.behavior.sleeping)
+        assert_celebrates()
+        self.assertIsNone(self.behavior._thinking_restore)
+
+    def test_image_completion_refuses_reduced_motion_without_changing_state(self):
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.pet.set_reduced_motion(True)
+        self.assertTrue(self.pet.reduced_motion)
+        self.assert_refuses_image_celebration_without_changes()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("idle", "idle"))
+
+    def test_image_completion_never_wakes_fully_asleep_still_sleep(self):
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.behavior.still_sleep()
+        self.assertTrue(self.behavior.fully_asleep)
+        self.assertTrue(self.behavior.sleeping)
+        self.assertEqual((self.behavior.mode, self.pet.state), ("deepsleep", "still"))
+        self.assert_refuses_image_celebration_without_changes()
+        self.assertEqual((self.behavior.mode, self.pet.state, self.behavior.fully_asleep),
+                         ("deepsleep", "still", True))
+
+    def test_image_completion_never_wakes_light_or_deep_sleep_or_sleeping_thinking(self):
+        for action, expected in ((self.behavior.sleep, ("sleep", "sleep")),
+                                 (self.behavior.deep_sleep, ("deepsleep", "liesleep"))):
+            with self.subTest(sleeping=action.__name__):
+                self.behavior.idle(3.0)
+                self.finish_bridge()
+                action()
+                self.finish_bridge()
+                self.assertTrue(self.behavior.sleeping)
+                self.assertFalse(self.behavior.fully_asleep)
+                self.assertEqual((self.behavior.mode, self.pet.state), expected)
+                self.assert_refuses_image_celebration_without_changes()
+                self.assertEqual((self.behavior.mode, self.pet.state), expected)
+            with self.subTest(thinking_from_sleep=action.__name__):
+                self.behavior.idle(3.0)
+                self.finish_bridge()
+                action()
+                self.behavior.begin_thinking()
+                self.assertTrue(self.behavior.sleeping)
+                self.assertEqual((self.behavior.mode, self.pet.state), ("thinking", "thinking"))
+                self.assert_refuses_image_celebration_without_changes()
+                self.assertEqual((self.behavior.mode, self.pet.state), ("thinking", "thinking"))
+                self.finish_now()
+                self.assertEqual((self.behavior.mode, self.pet.state), expected)
+                self.assertTrue(self.behavior.sleeping)
+                self.assertFalse(self.behavior.fully_asleep)
+
+    def test_image_completion_never_overrides_onboarding(self):
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.behavior.onboarding_active = True
+        self.assert_refuses_image_celebration_without_changes()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("idle", "idle"))
+
+    def test_image_completion_never_interrupts_dragging_or_fall(self):
+        self.behavior.wander()
+        self.finish_bridge()
+        self.pet._dragging = True
+        self.behavior._on_drag_started()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("drag", "drag"))
+        self.assertTrue(self.behavior._fell)
+        self.assert_refuses_image_celebration_without_changes()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("drag", "drag"))
+        self.pet._dragging = False
+        with patch.object(self.pet, "physics_step", return_value=False):
+            self.behavior._tick()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("fall", "drag"))
+        self.assertTrue(self.behavior._fell)
+        self.assert_refuses_image_celebration_without_changes()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("fall", "drag"))
+
+    def test_image_completion_never_overrides_user_chosen_dance_during_thinking(self):
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.behavior.begin_thinking()
+        self.assertEqual(self.behavior.mode, "thinking")
+        self.behavior.dance()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("dance", "dance"))
+        self.assert_refuses_image_celebration_without_changes()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("dance", "dance"))
+
+    def test_image_completion_refuses_user_motion_protected_behind_thinking(self):
+        # A request can begin while a user-chosen wave or dance is active.
+        # Thinking temporarily hides that motion in its restore snapshot;
+        # completion must not discard the snapshot just because mode is thinking.
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        for action, expected in ((lambda: self.behavior.play_one_shot("wave"),
+                                  ("oneshot:idle", "wave")),
+                                 (lambda: self.behavior.dance(4.8),
+                                  ("dance", "dance"))):
+            with self.subTest(motion=expected[1]):
+                self.behavior.idle(3.0)
+                self.finish_bridge()
+                action()
+                self.assertEqual((self.behavior.mode, self.pet.state), expected)
+                self.behavior.begin_thinking()
+                self.assertEqual(self.behavior.mode, "thinking")
+                saved = copy.deepcopy(self.behavior._thinking_restore)
+                self.assert_refuses_image_celebration_without_changes()
+                self.assertEqual(self.behavior.mode, "thinking")
+                self.assertEqual(copy.deepcopy(self.behavior._thinking_restore), saved)
+                # Normal completion of thinking still restores the user's motion.
+                self.finish_now()
+                self.assertEqual((self.behavior.mode, self.pet.state), expected)
+
+    def test_image_completion_refuses_motion_while_fast_reply_tail_is_pending(self):
+        # Actual fast response ordering: end_thinking() keeps thinking visible
+        # for its short tail. A completion during that tail must leave both the
+        # snapshot and pending timer intact so the wave still resumes.
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.behavior.play_one_shot("wave")
+        self.behavior.begin_thinking()
+        self.behavior.end_thinking()
+        self.assertEqual(self.behavior.mode, "thinking")
+        self.assertTrue(self.behavior._thinking_finish_pending)
+        saved = copy.deepcopy(self.behavior._thinking_restore)
+        self.assert_refuses_image_celebration_without_changes()
+        self.assertTrue(self.behavior._thinking_finish_pending)
+        self.assertEqual(copy.deepcopy(self.behavior._thinking_restore), saved)
+        self.behavior._finish_thinking(self.behavior._thinking_generation)
+        self.assertEqual((self.behavior.mode, self.pet.state), ("oneshot:idle", "wave"))
+
+    def test_image_completion_refuses_dance_while_fast_reply_tail_is_pending(self):
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.behavior.dance(4.8)
+        self.behavior.begin_thinking()
+        self.behavior.end_thinking()
+        self.assertEqual(self.behavior.mode, "thinking")
+        self.assertTrue(self.behavior._thinking_finish_pending)
+        self.assert_refuses_image_celebration_without_changes()
+        self.assertTrue(self.behavior._thinking_finish_pending)
+        self.behavior._finish_thinking(self.behavior._thinking_generation)
+        self.assertEqual((self.behavior.mode, self.pet.state), ("dance", "dance"))
+
+    def test_image_completion_may_end_ordinary_thinking_tail(self):
+        # The allowed direction: a pending tail over ordinary walk is exactly
+        # the normal awake request path, so celebration can finish it early.
+        self.behavior.wander()
+        self.finish_bridge()
+        self.behavior.begin_thinking()
+        self.behavior.end_thinking()
+        self.assertEqual(self.behavior.mode, "thinking")
+        self.assertTrue(self.behavior._thinking_finish_pending)
+        self.assertTrue(self.behavior.celebrate_image_completion())
+        self.assertEqual((self.behavior.mode, self.pet.state), ("oneshot:idle", "celebrate"))
+        self.assertFalse(self.behavior._thinking_finish_pending)
+        self.assertIsNone(self.behavior._thinking_restore)
+
+    def test_image_completion_allows_thinking_during_ordinary_walk_transition(self):
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.behavior.wander()
+        self.assertTrue(self.behavior.mode.startswith("transition:"))
+        saved = copy.deepcopy(self.behavior._transition_to)
+        self.assertEqual(saved["mode"], "walk")
+        self.behavior.begin_thinking()
+        self.assertEqual(self.behavior.mode, "thinking")
+        self.assertEqual(self.behavior._thinking_restore["transition_to"]["mode"], "walk")
+        self.assertTrue(self.behavior.celebrate_image_completion())
+        self.assertEqual((self.behavior.mode, self.pet.state), ("oneshot:idle", "celebrate"))
+
+    def test_image_completion_refuses_other_and_transition_modes(self):
+        self.behavior.play_one_shot("wave")
+        self.assertEqual((self.behavior.mode, self.pet.state), ("oneshot:idle", "wave"))
+        self.assert_refuses_image_celebration_without_changes()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("oneshot:idle", "wave"))
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.behavior.sleep()
+        self.assertTrue(self.behavior.mode.startswith("transition:"))
+        self.assert_refuses_image_celebration_without_changes()
+        self.assertTrue(self.behavior.mode.startswith("transition:"))
+        self.finish_bridge()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("sleep", "sleep"))
+
+    def test_image_completion_skips_when_celebrate_sprite_is_missing(self):
+        self.behavior.idle(3.0)
+        self.finish_bridge()
+        self.assertEqual((self.behavior.mode, self.pet.state), ("idle", "idle"))
+        saved = self.sprites.states.pop("celebrate")
+        try:
+            self.assertFalse(self.sprites.has("celebrate"))
+            self.assert_refuses_image_celebration_without_changes()
+            self.assertEqual((self.behavior.mode, self.pet.state), ("idle", "idle"))
+        finally:
+            self.sprites.states["celebrate"] = saved
 
 
 if __name__ == "__main__":

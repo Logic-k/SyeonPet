@@ -103,7 +103,7 @@ _DISPLAY_ORDER = (
     "scarf_blue", "scarf_pink", "scarf_lavender",
     "cardigan", "cardigan_mint", "apron", "sailor", "cape_cozy",
 )
-PREVIEW_SIZE = 170
+PREVIEW_SIZE = 260
 _CARD_SIZE = QSize(108, 136)
 _THUMB_CACHE = OrderedDict()
 
@@ -318,7 +318,7 @@ class WardrobeWindow(QWidget):
         super().__init__()
         self.pet = pet
         self.setWindowTitle("션이 옷장")
-        self.resize(640, 840)
+        self.resize(720, 900)
         self.setMinimumSize(350, 300)
         self.setObjectName("wardrobe")
         self.setStyleSheet(theme.qss_window("QWidget#wardrobe, QWidget#wardrobeBody", "10pt")
@@ -644,6 +644,27 @@ class WardrobeWindow(QWidget):
                      else QBoxLayout.Direction.LeftToRight)
         if self._hero_layout.direction() != direction:
             self._hero_layout.setDirection(direction)
+        # Quiet Atelier uses a large 260px hero on regular windows, while very
+        # compact work areas step back to the old 170px size so the studio
+        # never introduces horizontal scrolling.
+        side = 170 if self.width() < 480 else PREVIEW_SIZE
+        if self.preview.width() != side:
+            self.preview.setFixedSize(side, side)
+            if hasattr(self, "motion_combo"):
+                # Resize the pixmap after Qt finishes this resize pass. Updating
+                # it re-entrantly made the scroll widget keep its old width.
+                QTimer.singleShot(0, self._after_preview_size_change)
+
+    def _after_preview_size_change(self):
+        """Refresh the hero and let a compact scroll area release old width."""
+        self._refresh_preview()
+        if self.width() < 480 and hasattr(self, "scroll"):
+            viewport = self.scroll.viewport().width()
+            content = self.scroll.widget()
+            if viewport > 0 and content.width() > viewport:
+                content.resize(viewport, content.height())
+                self.body_layout.invalidate()
+                self.body_layout.activate()
 
     def _fit_to_work_area(self):
         geo = self.pet.sprite_rect_global()
@@ -715,7 +736,8 @@ class WardrobeWindow(QWidget):
             painter.drawPixmap(0, offset, preview)
             painter.end()
             preview = canvas
-        self.preview.setPixmap(preview.scaled(PREVIEW_SIZE, PREVIEW_SIZE,
+        preview_side = max(1, self.preview.width())
+        self.preview.setPixmap(preview.scaled(preview_side, preview_side,
                                               Qt.AspectRatioMode.KeepAspectRatio,
                                               Qt.TransformationMode.SmoothTransformation))
         self.preview_count.setText(f"{index + 1} / {len(frames)}")

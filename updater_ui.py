@@ -13,8 +13,10 @@ from PySide6.QtCore import QObject, Signal
 
 import updater_core
 import updater_switch
-from update_trust import PUBLIC_KEY_BYTES
-from version import APP_VERSION
+import private_update
+from update_trust import PUBLIC_KEY_BYTES, PRIVATE_PUBLIC_KEY_BYTES
+from version import (APP_VERSION, AUTO_UPDATE_ENABLED, DISTRIBUTION_CHANNEL,
+                     PRIVATE_UPDATE_GUIDE)
 
 _MAX_DRAFT_BYTES = 20 * 1024 * 1024
 _RESTORED_RETENTION_SECONDS = 7 * 24 * 3600
@@ -25,12 +27,14 @@ class UpdatePreparer(QObject):
 
     completed = Signal(object)
 
-    def __init__(self, install_root, parent=None):
+    def __init__(self, install_root, parent=None, enabled=AUTO_UPDATE_ENABLED):
         super().__init__(parent)
         self.install_root = Path(install_root)
+        self.enabled = bool(enabled)
         self._lock = threading.Lock()
         self._running = False
         self._manual = False
+        self._rerun_manual = False
         self._shutting_down = False
 
     def begin_shutdown(self):
@@ -44,17 +48,56 @@ class UpdatePreparer(QObject):
             self._shutting_down = False
 
     def check(self, manual=False):
+        if not self.enabled:
+            # A private build never touches the public update service or starts
+            # a worker.  A user-initiated check gets local manual-install help.
+            if manual:
+                result = {
+                    'status': 'manual',
+                    'version': APP_VERSION,
+                    'manual': True,
+                    'message': PRIVATE_UPDATE_GUIDE,
+                }
+                try:
+                    self.completed.emit(result)
+                except RuntimeError:
+                    pass
+            return
+
         with self._lock:
-            self._manual |= bool(manual)
             if self._running:
+                self._manual |= bool(manual)
+                if manual:
+                    # A manual check requested while a worker is using an older
+                    # token must not be silently coalesced into that worker.
+                    self._rerun_manual = True
                 return
+            self._manual = bool(manual)
             self._running = True
 
         def work():
             try:
-                result = updater_core.prepare_update(
-                    APP_VERSION, updater_switch.state_directory(self.install_root),
-                    PUBLIC_KEY_BYTES)
+                if DISTRIBUTION_CHANNEL == "private":
+                    try:
+                        token = private_update.load_token()
+                    except private_update.PrivateUpdateAuthError as exc:
+                        result = {'status': 'auth_required', 'message': str(exc)}
+                    else:
+                        if token is None:
+                            result = {
+                                'status': 'auth_required',
+                                'version': APP_VERSION,
+                                'message': ('비공개 자동 업데이트를 사용하려면 GitHub 저장소 읽기 토큰을 연결해 주세요.'),
+                            }
+                        else:
+                            result = private_update.prepare_private_update(
+                                APP_VERSION, updater_switch.state_directory(self.install_root),
+                                PRIVATE_PUBLIC_KEY_BYTES, token)
+                else:
+                    result = updater_core.prepare_update(
+                        APP_VERSION, updater_switch.state_directory(self.install_root),
+                        PUBLIC_KEY_BYTES)
+                silent = result.get('status') == 'auth_required' and not self._manual
                 if result['status'] in ('ready', 'already_ready'):
                     not_queued = ('새 버전을 업데이트 대기열에 넣지 않았어요. '
                                   '기존 션은 계속 사용할 수 있어요.')
@@ -88,23 +131,35 @@ class UpdatePreparer(QObject):
                                 else:
                                     result['status'] = 'unavailable'
                                     result['message'] = not_queued
-                else:
+                elif result.get('status') == 'current':
                     result['message'] = '현재 버전이 최신입니다.'
+                    silent = False
+            except private_update.PrivateUpdateAuthError as exc:
+                result = {'status': 'auth_required', 'message': str(exc)}
+                silent = not self._manual
             except updater_core.UpdateError as exc:
                 # Core messages are fixed local strings, never server bodies.
                 result = {'status': 'unavailable', 'message':
                           str(exc) + ' 기존 션은 계속 사용할 수 있어요.'}
+                silent = False
             except Exception:
                 # Do not expose downloaded content, local paths or tokens in UI.
                 result = {'status': 'unavailable', 'message':
                           '업데이트를 준비하지 못했어요. 인터넷 연결을 확인한 후 다시 시도해 주세요. '
                           '기존 션은 계속 사용할 수 있어요.'}
+                silent = False
             with self._lock:
                 result['manual'] = self._manual
+                rerun = self._rerun_manual
+                self._rerun_manual = False
                 self._manual = False
                 self._running = False
+            if rerun:
+                self.check(manual=True)
+                return
             try:
-                self.completed.emit(result)
+                if not silent:
+                    self.completed.emit(result)
             except RuntimeError:
                 pass
 
@@ -115,6 +170,7 @@ class UpdatePreparer(QObject):
                 self._running = False
                 manual = self._manual
                 self._manual = False
+                self._rerun_manual = False
             self.completed.emit({'status': 'unavailable', 'manual': manual,
                                  'message': '업데이트 확인을 시작하지 못했어요.'})
 

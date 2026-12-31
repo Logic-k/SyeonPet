@@ -38,18 +38,29 @@ PALETTE = MappingProxyType({
     "alert": (232, 165, 160, 1.0),       # #e8a5a0 cheek pink
     "alert_ink": (154, 74, 66, 1.0),     # #9a4a42 alert text
     "alert_soft": (232, 165, 160, 0.22),
+    # Quiet Atelier additions: warm canvas, a deeper leaf for small green
+    # type, and a faint linen wash. Existing surfaces keep their old roles.
+    "canvas": (243, 240, 232, 1.0),      # #f3f0e8 behind the image stage
+    "canvas_warm": (247, 241, 231, 1.0), # #f7f1e7 blush-cream wash
+    "accent_deep": (58, 102, 76, 1.0),   # #3a664c small accent type / primary
+    "accent_soft_strong": (95, 143, 107, 0.24),
+    # Quiet Atelier accessibility tokens, separate from the approved legacy
+    # palette: readable secondary text and a disabled solid-button fill that
+    # keep white text at WCAG AA (>= 4.5:1) on the Atelier surfaces.
+    "muted_readable": (111, 106, 97, 1.0),  # #6f6a61 secondary text
+    "accent_disabled": (94, 124, 106, 1.0), # #5e7c6a disabled solid fill
 })
 
 #: Font family list for QSS and QFont; sizes stay at the app's existing levels.
 FONT_FAMILY = "맑은 고딕"
 FONT_QSS = "'맑은 고딕', 'Malgun Gothic', sans-serif"
-FONT_PX = {"small": 12, "body": 13, "title": 15}
+FONT_PX = {"small": 12, "body": 13, "title": 15, "heading": 18, "display": 26}
 
 #: Corner radii in px: small controls, cards and bubbles, pill bars.
-RADIUS = {"s": 6, "m": 12, "pill": 18}
+RADIUS = {"s": 6, "m": 12, "l": 16, "xl": 22, "pill": 18}
 
 #: Spacing steps in px.
-SPACE = {"xs": 4, "s": 8, "m": 12, "l": 16}
+SPACE = {"xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "xxl": 32}
 
 
 def qcolor(name: str, alpha: float | None = None) -> QColor:
@@ -264,6 +275,14 @@ def _folder(p: QPainter) -> None:
     p.drawPath(path)
 
 
+def _image(p: QPainter) -> None:
+    """A small framed picture: sun and two paper hills."""
+    p.drawRoundedRect(QRectF(3.5, 5.5, 17, 14), 2.6, 2.6)
+    p.drawEllipse(QPointF(8.2, 9.7), 1.6, 1.6)
+    p.drawPolyline([QPointF(5, 17), QPointF(9.8, 12.8), QPointF(13, 15.6),
+                    QPointF(15.6, 13.2), QPointF(19.3, 17)])
+
+
 _ICONS = {
     "help": _sparkle,          # 도움받기
     "search": _search,         # 파일찾기
@@ -272,6 +291,8 @@ _ICONS = {
     "hanger": _hanger,         # 옷장
     "music": _music,           # 재롱
     "folder": _folder,         # 바탕화면 정리
+    "image": _image,           # 아틀리에
+    "sparkles": _sparkle,      # 프롬프트 다듬기
     "settings": _settings,     # 설정
     "play": _play,             # 움직임 켜기
     "cup": _cup,               # 휴식
@@ -660,9 +681,9 @@ def qss_wardrobe() -> str:
         + "; border-radius: 11px; padding: 3px 10px; font-weight: bold; }"
         "QFrame#wardrobeHero, QFrame#wardrobeMotion, QFrame#wardrobePack {"
         " background-color: " + css("field") + "; border: 1px solid " + css("line")
-        + "; border-radius: 12px; }"
-        "QLabel#wardrobePreview { background-color: " + css("accent_soft")
-        + "; border: 1px solid " + css("line") + "; border-radius: 12px; padding: 4px; }"
+        + "; border-radius: 16px; }"
+        "QLabel#wardrobePreview { background-color: " + css_solid("canvas_warm", "field")
+        + "; border: 1px solid " + css("accent_soft_strong") + "; border-radius: 18px; padding: 8px; }"
         "QLabel#wardrobeLookName { font-size: 16pt; font-weight: bold; color: "
         + css("ink") + "; }"
         "QLabel#wardrobeLookDescription { color: " + css("muted") + "; }"
@@ -707,3 +728,219 @@ def qss_message_box() -> str:
         + f"QMessageBox QPushButton {{ min-width: 64px; }}"
         f"QMessageBox QPushButton:default {{ border-color: {css('accent')}; color: {css('accent_ink')}; }}"
     )
+
+
+def qss_atelier() -> str:
+    """Quiet Atelier: generous paper surfaces around one large image stage.
+
+    The style cards and gallery thumbnails paint themselves so their swatches,
+    rounded crops and focus rings stay crisp at every display scale.
+    """
+    ink, muted = css("ink"), css("muted_readable")
+    accent, deep = css("accent"), css("accent_deep")
+    paper, field, canvas = css("paper"), css("field"), css("canvas")
+    line, strong = css("line_strong"), css("line_strong")
+    return f"""
+        QWidget#atelierRoot {{
+            background-color: {paper};
+            color: {ink};
+            font-family: {FONT_QSS};
+            font-size: 13px;
+        }}
+        QLabel {{ color: {ink}; background: transparent; }}
+        QLabel#brandTitle {{ font-size: 25px; font-weight: bold; color: {ink}; }}
+        QLabel#brandSubtitle {{ font-size: 13px; color: {muted}; }}
+        QLabel#eyebrow {{ font-size: 12px; font-weight: bold; color: {deep}; }}
+        QLabel#styleHint, QLabel#counterLabel, QLabel#privacyNote,
+        QLabel#galleryHint, QLabel#stageMeta, QLabel#dialogHint {{
+            font-size: 12px; color: {muted};
+        }}
+        QLabel#promptNote {{ font-size: 12px; color: {deep}; }}
+        QLabel#promptNote[tone="error"] {{ color: {css('alert_ink')}; }}
+        QLabel#stageTitle {{ font-size: 19px; font-weight: bold; color: {ink}; }}
+        QLabel#stageBody {{ font-size: 13px; color: {muted}; }}
+        QLabel#sectionTitle {{ font-size: 16px; font-weight: bold; color: {ink}; }}
+        QPlainTextEdit#ideaInput {{
+            background-color: {field};
+            color: {ink};
+            border: 1px solid {css('line_strong')};
+            border-radius: 14px;
+            padding: 12px;
+            font-size: 14px;
+            selection-background-color: {css('accent_soft_strong')};
+            selection-color: {ink};
+        }}
+        QPlainTextEdit#ideaInput[refined="true"] {{
+            background-color: {css('accent_soft')};
+            border: 1px solid {css('accent_soft_strong')};
+        }}
+        QPlainTextEdit#ideaInput:focus {{
+            border: 2px solid {deep};
+            padding: 11px;
+        }}
+        QPlainTextEdit#ideaInput[refined="true"]:focus {{
+            border: 2px solid {deep};
+            padding: 11px;
+        }}
+        QFrame#canvasFrame {{
+            background-color: {canvas};
+            border: 1px solid {css('line')};
+            border-radius: 22px;
+        }}
+        QFrame#softCard {{
+            background-color: {field};
+            border: 1px solid {css('line')};
+            border-radius: 16px;
+        }}
+        QFrame#hairline {{ background-color: {css('line')}; border: none; max-height: 1px; }}
+        QPushButton#connectionButton {{
+            background-color: {field};
+            color: {ink};
+            border: 1px solid {strong};
+            border-radius: 17px;
+            padding: 7px 14px;
+            font-size: 12px;
+        }}
+        QPushButton#connectionButton:hover {{ background-color: {css('hover')}; }}
+        QPushButton#connectionButton[connected="true"] {{
+            color: {deep};
+            background-color: {css('accent_soft')};
+            border-color: {css('accent_soft_strong')};
+        }}
+        QPushButton#connectionButton:focus {{
+            border: 2px solid {deep};
+            padding: 6px 13px;
+        }}
+        QPushButton#generateButton {{
+            background-color: {deep};
+            color: #ffffff;
+            border: none;
+            border-radius: 15px;
+            padding: 13px 18px;
+            font-size: 15px;
+            font-weight: bold;
+        }}
+        QPushButton#generateButton:hover {{ background-color: {css('accent_ink')}; }}
+        QPushButton#generateButton:pressed {{ background-color: {css('accent_deep')}; }}
+        QPushButton#generateButton:focus {{
+            border: 2px solid #ffffff;
+            padding: 11px 16px;
+        }}
+        QPushButton#generateButton:disabled {{
+            background-color: {css('accent_disabled')}; color: #ffffff;
+        }}
+        QPushButton#refineButton {{
+            background-color: {css('accent_soft')};
+            color: {deep};
+            border: 1px solid {css('accent_soft_strong')};
+            border-radius: 11px;
+            padding: 8px 12px;
+            font-size: 12px;
+            font-weight: bold;
+        }}
+        QPushButton#refineButton:hover {{ background-color: {css('accent_soft_strong')}; }}
+        QPushButton#refineButton:focus {{
+            border: 2px solid {deep};
+            padding: 7px 11px;
+        }}
+        QPushButton#refineButton:disabled {{ color: {muted}; background-color: {css('hover')}; border-color: none; }}
+        QPushButton#linkButton {{
+            background-color: transparent; border: 1px solid transparent; border-radius: 6px;
+            color: {css('accent_ink')}; font-size: 12px; padding: 2px 4px; text-align: left;
+        }}
+        QPushButton#linkButton:hover {{ color: {deep}; }}
+        QPushButton#linkButton:focus {{
+            background-color: {css('accent_soft')}; border: 1px solid {deep}; color: {deep};
+        }}
+        QPushButton#primaryAction {{
+            background-color: {field}; color: {ink}; border: 1px solid {strong};
+            border-radius: 12px; padding: 8px 14px; font-weight: bold;
+        }}
+        QPushButton#primaryAction:hover {{ border-color: {accent}; color: {deep}; }}
+        QPushButton#primaryAction:focus {{
+            border: 2px solid {deep};
+            padding: 7px 13px;
+        }}
+        QPushButton#ghostAction {{
+            background-color: transparent; color: {ink}; border: none;
+            border-radius: 10px; padding: 8px 10px;
+        }}
+        QPushButton#ghostAction:hover {{ background-color: {css('hover')}; }}
+        QPushButton#ghostAction:focus {{
+            background-color: {css('accent_soft')}; border: 1px solid {deep}; padding: 7px 9px;
+        }}
+        QPushButton#dangerAction {{
+            background-color: transparent; color: {css('alert_ink')}; border: none;
+            border-radius: 10px; padding: 8px 10px;
+        }}
+        QPushButton#dangerAction:hover {{ background-color: {css('alert_soft')}; }}
+        QPushButton#dangerAction:focus {{
+            background-color: {css('alert_soft')}; border: 1px solid {css('alert_ink')}; padding: 7px 9px;
+        }}
+        QPushButton#galleryDanger {{
+            background-color: transparent; color: {css('alert_ink')}; border: 1px solid transparent;
+            border-radius: 9px; padding: 4px 9px; font-size: 12px;
+        }}
+        QPushButton#galleryDanger:hover {{ background-color: {css('alert_soft')}; }}
+        QPushButton#galleryDanger:pressed {{
+            background-color: {css('alert_soft')}; border-color: {css('alert_ink')};
+        }}
+        QPushButton#galleryDanger:focus {{
+            background-color: {css('alert_soft')}; border: 1px solid {css('alert_ink')};
+        }}
+        QPushButton#galleryDanger:disabled {{
+            background-color: transparent; color: {css('muted_readable')}; border-color: transparent;
+        }}
+        QPushButton#dialogSave {{
+            background-color: {deep}; color: #ffffff; border: none;
+            border-radius: 11px; padding: 10px 18px; font-weight: bold;
+        }}
+        QPushButton#dialogSave:focus {{
+            border: 2px solid #ffffff;
+            padding: 8px 16px;
+        }}
+        QPushButton#dialogSave:disabled {{ background-color: {css('accent_disabled')}; }}
+        QPushButton#dialogCancel {{
+            background-color: transparent; color: {ink}; border: 1px solid {strong};
+            border-radius: 11px; padding: 10px 18px;
+        }}
+        QPushButton#dialogCancel:focus {{
+            background-color: {css('accent_soft')}; border: 2px solid {deep}; padding: 9px 17px;
+        }}
+        QPushButton#dialogRemove {{
+            background-color: transparent; color: {css('alert_ink')}; border: 1px solid transparent;
+            border-radius: 11px; padding: 10px 12px;
+        }}
+        QPushButton#dialogRemove:hover {{ background-color: {css('alert_soft')}; }}
+        QPushButton#dialogRemove:focus {{
+            background-color: {css('alert_soft')}; border: 1px solid {css('alert_ink')};
+        }}
+        QDialog#connectDialog {{ background-color: {paper}; }}
+        QLineEdit#cloudField {{
+            background-color: {field}; color: {ink}; border: 1px solid {strong};
+            border-radius: 11px; padding: 10px 12px; font-size: 13px;
+        }}
+        QLineEdit#cloudField:focus {{
+            border: 2px solid {deep};
+            padding: 9px 11px;
+        }}
+        QLineEdit#cloudField[invalid="true"] {{
+            border: 2px solid {css('alert_ink')};
+            padding: 9px 11px;
+        }}
+        QLabel#dialogTitle {{ font-size: 21px; font-weight: bold; color: {ink}; }}
+        QLabel#dialogBody {{ font-size: 13px; color: {ink}; }}
+        QLabel#dialogInfo {{ font-size: 13px; color: {ink}; background-color: {css('accent_soft')};
+            border: 1px solid {css('accent_soft_strong')}; border-radius: 13px; padding: 12px; }}
+        QLabel#dialogError {{ font-size: 12px; color: {css('alert_ink')}; }}
+        QCheckBox#freeAck {{ font-size: 12px; color: {ink}; spacing: 8px; }}
+        QProgressBar#atelierProgress {{
+            border: none; border-radius: 2px; background-color: {css('accent_soft')};
+            max-height: 4px; min-height: 4px;
+        }}
+        QProgressBar#atelierProgress::chunk {{ background-color: {accent}; border-radius: 2px; }}
+        QScrollArea#galleryScroll {{ background: transparent; border: none; }}
+        QScrollBar:horizontal {{ height: 6px; background: transparent; margin: 2px 0 0 0; }}
+        QScrollBar::handle:horizontal {{ background: {css('line_strong')}; border-radius: 3px; min-width: 24px; }}
+        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; }}
+    """

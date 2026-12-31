@@ -15,6 +15,23 @@ sys.path[:0] = [str(ROOT), str(ROOT / "Lib/site-packages"), str(ROOT / "tests")]
 REAL_DNS = socket.getaddrinfo
 REAL_CONNECT = socket.socket.connect
 
+# Quiet Atelier's default gate covers the slim shipped product and retained
+# infrastructure. Legacy office-tool tests stay in git history and are
+# intentionally excluded from this default suite.
+ACTIVE_TESTS = (
+    "test_atelier_core", "test_atelier_ui", "test_prompt_optimizer_eval",
+    "test_private_distribution", "test_private_update", "test_runtime_resilience",
+    "test_ai_secrets", "test_pet_click",
+    "test_pet_motion", "test_motion_calm", "test_motion_continuity",
+    "test_behavior_continuity", "test_reduced_motion", "test_dual_monitor",
+    "test_wardrobe", "test_wardrobe_presets", "test_wardrobe_packs",
+    "test_bridge_wardrobe", "test_extra_motions", "test_extra_motion_assets",
+    "test_thinking_behavior", "test_thinking_asset", "test_thinking_sprite_asset",
+    "test_focus_timer", "test_theme_surfaces",
+    "test_update_checker", "test_updater_core", "test_updater_switch",
+    "test_release_package", "test_setup_installer", "test_sign_update",
+)
+
 
 def local_dns(host, *args, **kwargs):
     if host not in ("localhost", "127.0.0.1", "::1"):
@@ -40,9 +57,7 @@ def run():
         os.environ["APPDATA"] = str(data / "roaming")
         from PySide6.QtCore import QSettings
         from PySide6.QtWidgets import QApplication
-        import chat
         import main as entry
-        import optimizer_library
         import pet
         import wardrobe
 
@@ -55,21 +70,18 @@ def run():
                 return settings
             return QSettings(organization, application)
 
-        for module in (chat, entry, pet, wardrobe):
+        for module in (entry, pet, wardrobe):
             if hasattr(module, "QSettings"):
                 stack.enter_context(patch.object(module, "QSettings", side_effect=settings_factory))
         for module in (pet, wardrobe):
             stack.enter_context(patch.object(module, "pack_root", return_value=data / "packs"))
-        stack.enter_context(patch.object(optimizer_library.QStandardPaths, "writableLocation",
-                                        return_value=str(data / "appdata")))
         clipboard_state = {"text": ""}
         clipboard = SimpleNamespace(setText=lambda value: clipboard_state.__setitem__("text", value),
                                     text=lambda: clipboard_state["text"])
         stack.enter_context(patch.object(QApplication, "clipboard", return_value=clipboard))
         stack.enter_context(patch.object(socket, "getaddrinfo", side_effect=local_dns))
         stack.enter_context(patch.object(socket.socket, "connect", new=local_connect))
-        suite = (unittest.defaultTestLoader.loadTestsFromNames(sys.argv[1:])
-                 if sys.argv[1:] else unittest.defaultTestLoader.discover(str(ROOT / "tests")))
+        suite = unittest.defaultTestLoader.loadTestsFromNames(sys.argv[1:] or ACTIVE_TESTS)
         print(f"QA_SUITE_COUNT={suite.countTestCases()}", flush=True)
         result = unittest.TextTestRunner(verbosity=2).run(suite)
         app.closeAllWindows()

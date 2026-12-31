@@ -12,8 +12,11 @@ from tools.build_release import ASSETS
 class ExtraMotionAssetTests(unittest.TestCase):
     def test_each_motion_is_packaged_nonempty_transparent_with_expected_loop(self):
         root = Path(__file__).resolve().parents[1]
-        loops = {"stretch": False, "bow": False, "nuzzle": False,
-                 "carry": False, "putin": False, "carry_walk": True}
+        # Quiet Atelier keeps expressive gestures but removes the desktop-tidy
+        # carry/put in clips from the shipped product.
+        loops = {"stretch": False, "bow": False, "nuzzle": False}
+        for removed in ("carry", "putin", "carry_walk"):
+            self.assertNotIn(f"assets/extra_motions/{removed}/manifest.json", ASSETS)
         for state, loop in loops.items():
             with self.subTest(state=state):
                 relative = f"assets/extra_motions/{state}"

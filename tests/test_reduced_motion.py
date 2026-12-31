@@ -307,7 +307,12 @@ class ReducedMotionTests(unittest.TestCase):
 
         window.preview_slider.setValue(1)
 
-        self.assertEqual(window.preview.pixmap().toImage().pixelColor(75, 75), QColor("blue"))
+        # The Quiet Atelier hero is 260px on a regular window (170px when
+        # compact), so sample the blue half proportionally instead of at the
+        # old fixed 170px pixel coordinate.
+        probe_x = int(window.preview.width() * 0.75)
+        probe_y = window.preview.height() // 2
+        self.assertEqual(window.preview.pixmap().toImage().pixelColor(probe_x, probe_y), QColor("blue"))
         self.assertFalse(window._preview_playing)
 
     def test_motion_selection_cannot_reenable_reduced_preview_playback(self):

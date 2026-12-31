@@ -1,1 +1,0 @@
-"""SyeonPet modular subpackage."""

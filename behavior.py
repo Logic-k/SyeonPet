@@ -359,6 +359,44 @@ class BehaviorController(QObject):
             self.pet.set_state("idle")
         self.pet.set_state(state)
 
+    def can_play_image_celebration(self) -> bool:
+        """Whether a finished image may celebrate without changing any state.
+
+        An image completing is background news, not a user command: it may
+        only add a little joy to an awake, free pet in its ordinary idle,
+        walk or thinking pose. Sleep (including thinking that will restore
+        sleep), a full still sleep, drag/fall, onboarding, reduced motion,
+        a missing sprite and any user-chosen or transition mode all win.
+        Thinking can temporarily cover a user-chosen motion (a wave, dance
+        or tidy pose) as well as ordinary idle/walk. In that case only an
+        ordinary saved destination may be interrupted; otherwise the motion
+        protected by the thinking snapshot wins, just as sleep already does.
+        """
+        if (self.pet.reduced_motion
+                or not self.pet.sprites.has("celebrate")
+                or self.sleeping
+                or self.fully_asleep
+                or self.onboarding_active
+                or self.pet._dragging
+                or self._fell):
+            return False
+        if self.mode in ("idle", "walk"):
+            return True
+        if self.mode != "thinking":
+            return False
+        saved = self._thinking_restore
+        if not isinstance(saved, dict):
+            return False
+        destination = saved.get("transition_to") or saved
+        return isinstance(destination, dict) and destination.get("mode") in ("idle", "walk")
+
+    def celebrate_image_completion(self) -> bool:
+        """Play the image-completion celebration only if the pet is free for it."""
+        if not self.can_play_image_celebration():
+            return False
+        self.play_one_shot("celebrate")
+        return True
+
     def can_play_extra_motion(self, state: str) -> bool:
         return (state in ("stretch", "bow", "nuzzle", "carry", "putin")
                 and self.pet.sprites.has(state)

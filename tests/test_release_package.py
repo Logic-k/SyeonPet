@@ -55,9 +55,10 @@ class ReleasePackageTests(unittest.TestCase):
             names = set(archive.namelist())
             for name in ("SyeonPet.exe", "pythonw.exe", "python312.zip", "main.py", "run.cmd",
                          "update_checker.py", "version.py", "assets/manifest.json",
-                         "assets/prompt_templates.json", "assets/seobu_office_templates.json",
                          "assets/thinking/manifest.json", "assets/thinking/sprite-sheet-alpha.png",
-                         "docs/유초등교육과_션_사용가이드.html", "docs/유초등교육과_션_사용가이드.pdf",
+                         "atelier_ui.py", "syeonpet/atelier/cloudflare.py",
+                         "syeonpet/atelier/credentials.py", "syeonpet/atelier/gallery.py",
+                         "docs/ATELIER.md",
                          "Lib/site-packages/PySide6/QtWidgets.pyd",
                          "Lib/site-packages/PySide6/plugins/platforms/qwindows.dll",
                          "licenses/PYTHON-3.12.7.txt", "licenses/LGPL-3.0-only.txt"):
@@ -77,6 +78,13 @@ class ReleasePackageTests(unittest.TestCase):
             self.assertNotIn("Lib/site-packages/PySide6/user-private.json", names)
             for removed in ("head_star.png", "head_cap.png", "head_bow.png"):
                 self.assertNotIn(f"assets/wardrobe_presets/{removed}", names)
+            for retired in ("chat.py", "optimizer_ai.py", "ai_backends.py", "ai_settings.py",
+                            "chatgpt_auth.py", "syeonpet/tidy/agent.py", "syeonpet/docs/ocr.py",
+                            "syeonpet/finder/index_engine.py", "assets/prompt_templates.json",
+                            "assets/seobu_office_templates.json",
+                            "assets/extra_motions/carry/manifest.json",
+                            "docs/유초등교육과_션_사용가이드.html"):
+                self.assertNotIn(retired, names)
             config = json.loads(archive.read("config.json"))
             self.assertNotIn("chat", config)
             self.assertNotIn("api_key", json.dumps(config).lower())
@@ -95,6 +103,82 @@ class ReleasePackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             builder.build(ROOT, self.outdir / "wrong.zip", "999.0.0")
         self.assertFalse((self.outdir / "wrong.zip").exists())
+
+    def test_public_guide_and_instructions_match_current_policy(self):
+        self.assertIn("docs/PUBLIC_RELEASE.md", builder.GUIDES)
+        self.assertNotIn("docs/PRIVATE_RELEASE.md", builder.GUIDES)
+        with zipfile.ZipFile(self.first) as archive:
+            instructions = archive.read("사용안내.txt").decode("utf-8")
+            for required in (
+                "docs/ATELIER.md", "docs/PUBLIC_RELEASE.md",
+                "공개 GitHub", "Logic-k/SyeonPet", "토큰은 필요하지 않습니다",
+                "Ed25519", "지금 다시 시작", "SmartScreen", "SHA-256",
+                "제거", "데이터 보존", "자동 실행",
+                "자동으로 확인·다운로드·서명 검증해 준비",
+            ):
+                self.assertIn(required, instructions)
+            self.assertNotIn("비공개 설치판", instructions)
+            self.assertNotIn("비공개 업데이트 토큰 관리", instructions)
+            self.assertNotIn("새 버전을 자동으로 내려받거나 적용하지 않습니다", instructions)
+            for removed in ("글자 크기", "투명도", "핀 고정"):
+                self.assertNotIn(removed, instructions)
+            guide = archive.read("docs/PUBLIC_RELEASE.md").decode("utf-8")
+            for required in (
+                "설치", "업데이트", "제거", "SHA-256", "자동 실행",
+                "데이터 보존", "외부로 나가는 데이터", "알려진 한계",
+                "Logic-k/SyeonPet", "공개 GitHub 자동 업데이트",
+                "Windows DPAPI", "Ed25519", "되돌립니다",
+            ):
+                self.assertIn(required, guide)
+            self.assertNotIn("비공개 업데이트 토큰 관리", guide)
+            self.assertEqual(archive.read("version.py").decode("utf-8").count('DISTRIBUTION_CHANNEL = "public"'), 1)
+
+    def test_smoke_contains_private_policy_production_probe(self):
+        smoke = (ROOT / "tools/smoke_release.py").read_text(encoding="utf-8")
+        for required in (
+            "PRIVATE_POLICY_WRAPPER",
+            "PRIVATE_POLICY_ZERO_FIELDS",
+            "PRIVATE_POLICY_EXPECTED_COUNTS",
+            "PUBLIC_POLICY_ZERO_FIELDS",
+            "PUBLIC_POLICY_EXPECTED_COUNTS",
+            "validate_private_policy",
+            "validate_public_policy",
+            "runpy.run_path",
+            'run_name="__main__"',
+            "updater_switch.bootstrap",
+            "updater_switch.wait_for_restart",
+            "updater_switch.notify_ready",
+            "updater_ui.UpdatePreparer.check",
+            "private_update.prepare_private_update",
+            "updater_core.prepare_update",
+            "socket.socket.connect =",
+            "socket.socket.connect_ex =",
+            "QApplication.exec",
+            "qa-private-settings",
+            "qa-private-policy.json",
+            "AUTO_UPDATE_ENABLED",
+            "FakeGenerateWorker",
+            "qa-result.json",
+        ):
+            self.assertIn(required, smoke)
+        for field in (
+            "bootstrap_calls",
+            "wait_for_restart_calls",
+            "notify_ready_calls",
+            "startup_update_checks",
+            "network_attempts",
+            "private_prepare_calls",
+            "public_prepare_calls",
+        ):
+            self.assertIn(field, smoke)
+
+    def test_version_and_user_agent_are_consistent(self):
+        with zipfile.ZipFile(self.first) as archive:
+            version_text = archive.read("version.py").decode("utf-8")
+            self.assertIn(f'APP_VERSION = "{self.version}"', version_text)
+            pollinations = archive.read("syeonpet/atelier/pollinations.py").decode("utf-8")
+            self.assertIn("from version import APP_VERSION", pollinations)
+            self.assertIn('f"SyeonPet-Atelier/{APP_VERSION} ', pollinations)
 
     def test_zip_path_must_be_outside_checkout(self):
         with self.assertRaises(ValueError):

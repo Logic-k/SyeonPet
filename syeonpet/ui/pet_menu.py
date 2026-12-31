@@ -131,7 +131,6 @@ def build_settings_menu(
     pet,
     behavior,
     tour,
-    chat_panel,
     update_checker,
     preferences: dict,
     save_pref: Callable[[str, object], None],
@@ -157,10 +156,6 @@ def build_settings_menu(
     act_shortcut = settings_menu.addAction("바탕화면에 션 바로가기 만들기")
     act_shortcut.triggered.connect(make_desktop_shortcut)
     actions["shortcut"] = act_shortcut
-
-    act_prompt = settings_menu.addAction("프롬프트 정리 열기")
-    act_prompt.triggered.connect(chat_panel.show_prompt_near_pet)
-    actions["prompt"] = act_prompt
 
     def toggle_tour():
         if tour.active:

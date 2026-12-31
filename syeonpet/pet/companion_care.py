@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import collections
 from datetime import datetime, time as dtime
+import math
 import random
 import time
 from typing import Sequence
@@ -285,6 +286,9 @@ class OfficeCareScheduler:
 
 
 AMBIENT_INTERVAL_MINUTES = (30.0, 60.0)
+# A quiet companion line should never be scheduled years apart.  The upper
+# bound also keeps ``minutes * 60`` far away from float overflow.
+AMBIENT_INTERVAL_MAX_MINUTES = 24.0 * 60.0
 
 
 class AmbientChatClock:
@@ -297,9 +301,10 @@ class AmbientChatClock:
     def __init__(self, interval_minutes=AMBIENT_INTERVAL_MINUTES, clock=time.monotonic):
         try:
             low, high = (float(v) for v in interval_minutes)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             low, high = AMBIENT_INTERVAL_MINUTES
-        if not (0 < low <= high < float("inf")):
+        if (not math.isfinite(low) or not math.isfinite(high)
+                or not 0 < low <= high <= AMBIENT_INTERVAL_MAX_MINUTES):
             low, high = AMBIENT_INTERVAL_MINUTES
         self.interval_seconds = (low * 60.0, high * 60.0)
         self._clock = clock

@@ -1,8 +1,4 @@
-"""Floating Quick Action Pill Bar and Pet Timer Badge.
-
-Solves the primary novice discovery challenge by presenting accessible quick actions
-directly above Syeon upon a single click, and renders a live Pomodoro badge.
-"""
+"""A quiet three-action pill beside Syeon: Atelier, wardrobe and focus timer."""
 from __future__ import annotations
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt, QTimer, Signal
@@ -18,9 +14,7 @@ _SHADOW_MARGINS = (10, 6, 10, 12)
 class QuickActionBar(QWidget):
     """Frameless, translucent pill toolbar floating near Syeon on single-click."""
 
-    open_work = Signal()
-    open_finder = Signal()
-    open_bag = Signal()
+    open_atelier = Signal()
     toggle_timer = Signal()
     open_wardrobe = Signal()
 
@@ -70,9 +64,7 @@ class QuickActionBar(QWidget):
             layout.addWidget(button)
             return button
 
-        self.btn_work = add_button("help", "도움받기", "업무 도움받기 창 열기", self._on_work_clicked)
-        self.btn_finder = add_button("search", "파일찾기", "초고속 파일 찾기 열기", self._on_finder_clicked)
-        self.btn_bag = add_button("note", "할일·메모", "션 가방(할 일·메모) 열기", self._on_bag_clicked)
+        self.btn_atelier = add_button("image", "아틀리에", "무료 AI로 이미지 한 장 만들기", self._on_atelier_clicked)
         self.btn_timer = add_button("timer", "25분 집중", "25분 집중 타이머 시작 / 중지", self._on_timer_clicked)
         self.btn_wardrobe = add_button("hanger", "옷장", "옷장 열기", self._on_wardrobe_clicked)
 
@@ -132,17 +124,9 @@ class QuickActionBar(QWidget):
         super().leaveEvent(event)
         self._auto_hide_timer.start()
 
-    def _on_work_clicked(self) -> None:
+    def _on_atelier_clicked(self) -> None:
         self.hide()
-        self.open_work.emit()
-
-    def _on_finder_clicked(self) -> None:
-        self.hide()
-        self.open_finder.emit()
-
-    def _on_bag_clicked(self) -> None:
-        self.hide()
-        self.open_bag.emit()
+        self.open_atelier.emit()
 
     def _on_timer_clicked(self) -> None:
         self._auto_hide_timer.start()

@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
     # the build interpreter's standard library ahead of that directory.
     sys.path.append(str(ROOT))
 
-from update_trust import PUBLIC_KEY_BYTES
+from update_trust import PUBLIC_KEY_BYTES, PRIVATE_PUBLIC_KEY_BYTES
 import updater_core
 
 _NAME = re.compile(r"SyeonPet-((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))-windows\.zip\Z")
@@ -202,9 +202,14 @@ def main() -> int:
     parser.add_argument("--private-key", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--openssl", default="openssl", help="OpenSSL 3 실행 파일 경로")
+    parser.add_argument("--channel", choices=("public", "private"), default="public",
+                        help="서명에 사용할 고정 공개키 채널 (기본: public)")
     args = parser.parse_args()
     try:
-        manifest, signature = sign_update(args.archive, args.private_key, args.output_dir, args.openssl)
+        public_key = (PRIVATE_PUBLIC_KEY_BYTES if args.channel == "private"
+                      else PUBLIC_KEY_BYTES)
+        manifest, signature = sign_update(
+            args.archive, args.private_key, args.output_dir, args.openssl, public_key=public_key)
     except (ValueError, OSError) as exc:
         print(f"업데이트 서명 실패: {exc}", file=sys.stderr)
         return 1
